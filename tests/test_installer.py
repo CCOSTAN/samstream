@@ -66,6 +66,7 @@ def sdb() -> Generator[MagicMock]:
     client.close = AsyncMock()
     # The DUID the test certificates list (test_app_signing.DUID).
     client.duid = AsyncMock(return_value="EXCBZZZZGFIFJSY")
+    client.platform_version = AsyncMock(return_value=(9, 0))
     with patch(
         "custom_components.samstream.installer.SdbClient", return_value=client
     ) as factory:
@@ -445,7 +446,9 @@ async def test_start_notifier(
     """Started over sdb, only where HA installed it (signing set up); quiet if not."""
     client = MagicMock()
     shell = AsyncMock()
+    version = AsyncMock(return_value=(9, 0))
     client.return_value.__aenter__.return_value.shell = shell
+    client.return_value.__aenter__.return_value.platform_version = version
     with patch("custom_components.samstream.installer.SdbClient", client):
         assert not await async_start_notifier(hass, setup_entry)
         await async_save_signing(hass, setup_for(["EXCBZZZZGFIFJSY"]))
@@ -453,3 +456,57 @@ async def test_start_notifier(
         shell.assert_awaited_once_with(f"0 execute {NOTIFIER_APP_ID}")
         shell.side_effect = SdbError("refused")
         assert not await async_start_notifier(hass, setup_entry)
+        # A 2017 TV has no notifier to start.
+        shell.reset_mock(side_effect=True)
+        version.return_value = (3, 0)
+        assert not await async_start_notifier(hass, setup_entry)
+        shell.assert_not_awaited()
+
+
+async def _install_bundled(hass: HomeAssistant) -> Any:
+    return await hass.services.async_call(
+        DOMAIN, "install_app", {"entity_id": TV}, blocking=True, return_response=True
+    )
+
+
+@pytest.mark.usefixtures("setup_entry")
+async def test_old_tv_gets_the_profile_and_no_notifier(
+    hass: HomeAssistant, sdb: MagicMock
+) -> None:
+    sdb.platform_version.return_value = (3, 0)
+    await async_save_signing(
+        hass,
+        replace(setup_for(["EXCBZZZZGFIFJSY"]), device_profile=b"<Profile/>"),
+    )
+    await _install_bundled(hass)
+
+    sdb.install.assert_awaited_once()
+    assert sdb.install.await_args.args[1] == SAMSTREAM_APP_ID
+    assert sdb.install.await_args.kwargs == {"device_profile": b"<Profile/>"}
+
+
+@pytest.mark.usefixtures("setup_entry")
+@pytest.mark.parametrize(
+    ("version", "profile", "error"),
+    [
+        ((3, 0), None, "device_profile_missing"),
+        ((3, 0), b"<Profile/>", "install_failed"),
+        ((9, 0), None, "install_failed"),
+    ],
+)
+async def test_old_tv_refusal_without_profile_says_what_to_do(
+    hass: HomeAssistant,
+    sdb: MagicMock,
+    version: tuple[int, int],
+    profile: bytes | None,
+    error: str,
+) -> None:
+    sdb.platform_version.return_value = version
+    sdb.install.side_effect = SdbError("Install of SmStrm0001.Samstream failed: 118")
+    await async_save_signing(
+        hass, replace(setup_for(["EXCBZZZZGFIFJSY"]), device_profile=profile)
+    )
+    with pytest.raises(HomeAssistantError) as err:
+        await _install_bundled(hass)
+
+    assert err.value.translation_key == error

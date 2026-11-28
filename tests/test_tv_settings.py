@@ -267,6 +267,7 @@ def sdb() -> MagicMock:
     client = MagicMock()
     client.connect = AsyncMock()
     client.duid = AsyncMock(return_value="EXCBZZZZGFIFJSY")
+    client.platform_version = AsyncMock(return_value=(9, 0))
     client.close = AsyncMock()
     client.install = AsyncMock(
         return_value=InstallResult(SAMSTREAM_APP_ID, ["install completed"])

@@ -18,6 +18,7 @@ from aiosamstream import (
     SdbConnectionError,
     SdbError,
     generate_key,
+    needs_device_profile,
 )
 from aiosamstream.samsung_cert import (
     SamsungAccount,
@@ -67,6 +68,11 @@ BUNDLED_PACKAGE = Path(__file__).parent / "bundled" / "samstream.wgt"
 # The native notifier (.NET, nodisplay) ships alongside the web app and is
 # installed in the same sdb session. It is signed with the same HA identity.
 BUNDLED_NOTIFIER = Path(__file__).parent / "bundled" / "notifier.tpk"
+# The notifier is a Tizen .NET app, which Samsung TVs run from Tizen 4.0 (2018).
+NOTIFIER_MIN_TIZEN = (4, 0)
+# Issued with the distributor certificate; Tizen Studio and Apps2Samsung keep it
+# in the same folder.
+DEVICE_PROFILE_NAME = "device-profile.xml"
 # What vd_appinstall reports when the installed copy has another author.
 AUTHOR_MISMATCH = "Author certificate not match"
 
@@ -336,21 +342,52 @@ async def _async_install(
                 translation_placeholders={"name": entry.title, "duid": duid},
             )
         ir.async_delete_issue(hass, DOMAIN, f"duid_not_covered_{entry.entry_id}")
+        profile = setup.device_profile if setup else None
+        tizen: tuple[int, int] | None = None
         try:
-            result = await _install_replacing_other_author(sdb, wgt, entry)
+            tizen = await sdb.platform_version()
+            result = await _install_replacing_other_author(sdb, wgt, entry, profile)
         except SdbError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="install_failed",
-                translation_placeholders={"error": str(err)},
-            ) from err
+            raise _install_error(entry, setup, tizen, str(err)) from err
         # The notifier rides on the same session. It is best-effort: the web
         # app's on-screen notice is the fallback, so a notifier failure must
         # not fail the install the user asked for.
-        await _async_install_notifier(hass, entry, sdb, setup)
+        if _runs_notifier(tizen):
+            await _async_install_notifier(hass, entry, sdb, setup)
+        else:
+            _LOGGER.info(
+                "%s runs a Tizen older than 4.0, which has no .NET apps: "
+                "skipping the notifier",
+                entry.title,
+            )
     _LOGGER.info("Installed %s on %s", SAMSTREAM_APP_ID, entry.title)
     await entry.runtime_data.coordinator.async_rescan_apps()
     return result
+
+
+def _install_error(
+    entry: SamstreamConfigEntry,
+    setup: SigningSetup | None,
+    tizen: tuple[int, int] | None,
+    error: str,
+) -> HomeAssistantError:
+    """Return the refusal to report; an old TV without a profile needs one first."""
+    missing = (
+        setup is not None and not setup.device_profile and needs_device_profile(tizen)
+    )
+    placeholders = {"error": error}
+    if missing:
+        placeholders["name"] = entry.title
+    return HomeAssistantError(
+        translation_domain=DOMAIN,
+        translation_key="device_profile_missing" if missing else "install_failed",
+        translation_placeholders=placeholders,
+    )
+
+
+def _runs_notifier(tizen: tuple[int, int] | None) -> bool:
+    """Tell whether the TV can run the notifier; an unknown version is tried."""
+    return tizen is None or tizen >= NOTIFIER_MIN_TIZEN
 
 
 async def _async_install_notifier(
@@ -385,7 +422,9 @@ async def _async_install_notifier(
         _LOGGER.warning("Could not sign the notifier for %s: %s", entry.title, err)
         return
     try:
-        await _install_notifier_replacing_other_author(sdb, tpk, entry)
+        await _install_notifier_replacing_other_author(
+            sdb, tpk, entry, setup.device_profile
+        )
     except SdbError as err:
         _LOGGER.warning(
             "Notifier install on %s failed (web-app notice still works): %s",
@@ -408,6 +447,8 @@ async def async_start_notifier(
     key = await async_get_sdb_key(hass)
     try:
         async with SdbClient(entry.data[CONF_HOST], key) as sdb:
+            if not _runs_notifier(await sdb.platform_version()):
+                return False
             await sdb.shell(f"0 execute {NOTIFIER_APP_ID}")
     except (SdbError, SdbConnectionError, OSError) as err:
         _LOGGER.debug("Could not start the notifier on %s: %s", entry.title, err)
@@ -416,11 +457,11 @@ async def async_start_notifier(
 
 
 async def _install_notifier_replacing_other_author(
-    sdb: SdbClient, tpk: bytes, entry: SamstreamConfigEntry
+    sdb: SdbClient, tpk: bytes, entry: SamstreamConfigEntry, profile: bytes | None
 ) -> InstallResult:
     """Install the notifier; replace a copy signed by another author first."""
     try:
-        return await sdb.install(tpk, NOTIFIER_APP_ID)
+        return await sdb.install(tpk, NOTIFIER_APP_ID, device_profile=profile)
     except SdbError as err:
         if AUTHOR_MISMATCH not in str(err):
             raise
@@ -429,11 +470,11 @@ async def _install_notifier_replacing_other_author(
         entry.title,
     )
     await sdb.uninstall(NOTIFIER_APP_ID)
-    return await sdb.install(tpk, NOTIFIER_APP_ID)
+    return await sdb.install(tpk, NOTIFIER_APP_ID, device_profile=profile)
 
 
 async def _install_replacing_other_author(
-    sdb: SdbClient, wgt: bytes, entry: SamstreamConfigEntry
+    sdb: SdbClient, wgt: bytes, entry: SamstreamConfigEntry, profile: bytes | None
 ) -> InstallResult:
     """Install; if the TV has Samstream from another author, remove it first.
 
@@ -442,7 +483,7 @@ async def _install_replacing_other_author(
     it is our own app and holds no data worth keeping.
     """
     try:
-        return await sdb.install(wgt, SAMSTREAM_APP_ID)
+        return await sdb.install(wgt, SAMSTREAM_APP_ID, device_profile=profile)
     except SdbError as err:
         if AUTHOR_MISMATCH not in str(err):
             raise
@@ -451,7 +492,7 @@ async def _install_replacing_other_author(
         entry.title,
     )
     await sdb.uninstall(SAMSTREAM_APP_ID)
-    return await sdb.install(wgt, SAMSTREAM_APP_ID)
+    return await sdb.install(wgt, SAMSTREAM_APP_ID, device_profile=profile)
 
 
 async def async_obtain_samsung_certificates(
@@ -468,7 +509,8 @@ async def async_obtain_samsung_certificates(
         if current is not None and current.source == SOURCE_SAMSUNG:
             renew = current.needs_renewal()
             missing = {duid, *known_duids(hass)} - set(current.duids)
-            if not missing and not renew:
+            # A setup stored before the profile was kept asks for it again here.
+            if not missing and not renew and current.device_profile:
                 return current
             key = current.author.key
             author = (
@@ -479,7 +521,7 @@ async def async_obtain_samsung_certificates(
             author = await request_author(session, account, key)
         # Every Samstream TV seen so far, so one sign-in covers them all.
         duids = sorted({*(current.duids if current else []), *known_duids(hass), duid})
-        distributor, _profile = await request_distributor(session, account, key, duids)
+        distributor, profile = await request_distributor(session, account, key, duids)
     except SamsungCertError as err:
         raise HomeAssistantError(
             translation_domain=DOMAIN,
@@ -491,6 +533,7 @@ async def async_obtain_samsung_certificates(
         distributor=distributor,
         source=SOURCE_SAMSUNG,
         email=account.email,
+        device_profile=_as_device_profile(profile),
     )
     await async_save_signing(hass, setup)
     await async_check_certificate_expiry(hass)
@@ -520,7 +563,12 @@ async def async_import_certificates(
             translation_key="bad_certificate",
             translation_placeholders={"error": str(err)},
         ) from err
-    setup = SigningSetup(author=author, distributor=distributor, source=SOURCE_IMPORT)
+    setup = SigningSetup(
+        author=author,
+        distributor=distributor,
+        source=SOURCE_IMPORT,
+        device_profile=await _read_device_profile(hass, p12_files[1]),
+    )
     duid = await async_read_duid(hass, entry)
     if not setup.covers(duid):
         raise ServiceValidationError(
@@ -541,6 +589,28 @@ async def async_bundled_version(hass: HomeAssistant) -> str | None:
     except OSError, SigningError:
         _LOGGER.warning("No usable bundled Samstream app at %s", BUNDLED_PACKAGE)
         return None
+
+
+def _as_device_profile(data: bytes) -> bytes | None:
+    """Keep only what is a device profile; anything else is asked for again."""
+    return data if b"<Profile" in data else None
+
+
+async def _read_device_profile(
+    hass: HomeAssistant, distributor_p12: Path
+) -> bytes | None:
+    """Return the `device-profile.xml` lying next to an imported distributor.p12."""
+
+    def read() -> bytes | None:
+        path = (distributor_p12.parent / DEVICE_PROFILE_NAME).resolve()
+        if not hass.config.is_allowed_path(str(path)):
+            return None
+        try:
+            return _as_device_profile(path.read_bytes())
+        except OSError:
+            return None
+
+    return await hass.async_add_executor_job(read)
 
 
 def _new_signing_key() -> rsa.RSAPrivateKey:

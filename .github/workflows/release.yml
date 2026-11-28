@@ -55,6 +55,8 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/samstream.zip
+          # A tag such as v0.3.2b1 is a beta: not offered as the latest release.
+          prerelease: ${{ contains(github.ref_name, 'b') }}
           # The CHANGELOG.md section (HA shows it in the update dialog), then
           # GitHub's compare link.
           body_path: dist/release-notes.md

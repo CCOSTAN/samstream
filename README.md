@@ -67,7 +67,7 @@ TV back to what you were watching when it is done.
 | **Return** to what was playing afterwards | ✅ | – | – | – |
 | **Touchpad** / pointer control | ✅ | – | – | – |
 | Know which app is on screen | ✅ | – | ✅ | ✅ |
-| **Playing / paused** state, read from the TV itself ([details](#%EF%B8%8F-playing-or-paused-read-from-the-tv), new in 0.4.0) | ✅ on [supported models](#%EF%B8%8F-playing-or-paused-read-from-the-tv) | – | – | – |
+| **Playing / paused** state, read from the TV itself ([details](#%EF%B8%8F-playing-or-paused-read-from-the-tv), new in 0.4.0b1) | ✅ on [supported models](#%EF%B8%8F-playing-or-paused-read-from-the-tv) | – | – | – |
 | Open web links and YouTube videos | ✅ | – | ✅ | partial |
 | Frame art from HA | list, show, upload, crop, mattes | – | on/off | list, upload, mattes, slideshow, brightness |
 
@@ -441,9 +441,14 @@ If it doesn't show up in search, add it as a custom repository instead:
 ## Supported devices
 
 Tested on a 2023 QN800C (Tizen 9) and a 2024 Samsung Frame (Tizen 9). Native notifications
-have been verified on the QN800C. Samsung Tizen TVs from 2018 on should work; older models
+have been verified on the QN800C. TVs from 2019 on (Tizen 5.0+) should work; older models
 lack some features (notably local control/OCF, which needs the TV's SmartThings service) and
 fall back gracefully.
+
+**2017 and 2018 TVs (Tizen 3.0 and 4.0)** are in beta from 0.4.0b1 and not yet confirmed on
+hardware. They need the certificate's device profile, which Home Assistant keeps from the Samsung
+sign-in (sign in again if you did so on an earlier version). 2017 TVs have no .NET apps, so they
+get no native notifications or corner camera. 2016 and older TVs are untested.
 
 Requirements on the TV:
 
@@ -636,6 +641,9 @@ Samsung's TVs set some hard limits. Samstream works around what it can; these re
   screen must exactly match Home Assistant's LAN address, and the TV needs a full restart
   after you change it (see above). The repair card shown in HA spells out the exact IP and,
   for right-to-left menus, the reversed digits to type.
+- **`install failed: 118` on a 2017 or 2018 TV:** use 0.4.0b1 or newer, then sign in with
+  Samsung again (**Configure → App signing**) and reinstall. If it still fails, the Home
+  Assistant log now holds the TV's install log: please attach it to an issue.
 - **App install fails after adding a new TV to an existing certificate:** the certificate
   only covers TVs it was issued against; re-run **Configure → App signing → Sign in with
   Samsung** to extend it to the new one.

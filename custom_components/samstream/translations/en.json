@@ -194,7 +194,7 @@
       },
       "import_certificates": {
         "title": "Import certificates",
-        "description": "Use an existing Samsung author and distributor certificate (from Tizen Studio's Certificate Manager or Apps2Samsung). Copy both files into a directory listed under allowlist_external_dirs in configuration.yaml first. The distributor certificate must list this TV.",
+        "description": "Use an existing Samsung author and distributor certificate (from Tizen Studio's Certificate Manager or Apps2Samsung). Copy both files into a directory listed under allowlist_external_dirs in configuration.yaml first. The distributor certificate must list this TV. Keep device-profile.xml in the same folder as the distributor certificate: TVs from 2018 and earlier need it.",
         "data": {
           "author_p12": "Author certificate",
           "distributor_p12": "Distributor certificate",
@@ -550,6 +550,9 @@
     },
     "sdb_host_reversed": {
       "message": "{name} has Developer Mode set to {developer_host}: Home Assistant's address {ha_host} backwards. See Settings → Repairs."
+    },
+    "device_profile_missing": {
+      "message": "{name} runs an older Tizen, which needs the certificate's device profile, and none is stored. Open Samstream → Configure → App signing and sign in with Samsung again (or import certificates that have device-profile.xml next to them), then install again. The TV said: {error}"
     },
     "certificate_missing_tv": {
       "message": "The Samsung certificate does not include {name} yet (DUID {duid}). Sign in to Samsung again under Samstream → Configure → App signing: the new certificate covers all your TVs."
