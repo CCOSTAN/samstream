@@ -523,7 +523,7 @@ async def test_button_unavailable_while_installing(
     await async_save_signing(hass, setup_for([DUID]))
     release = asyncio.Event()
 
-    async def slow_install(wgt: bytes, app_id: str) -> InstallResult:
+    async def slow_install(wgt: bytes, app_id: str, **kwargs: object) -> InstallResult:
         await release.wait()
         return InstallResult(app_id, ["install completed"])
 

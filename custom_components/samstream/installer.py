@@ -375,10 +375,13 @@ def _install_error(
     missing = (
         setup is not None and not setup.device_profile and needs_device_profile(tizen)
     )
+    placeholders = {"error": error}
+    if missing:
+        placeholders["name"] = entry.title
     return HomeAssistantError(
         translation_domain=DOMAIN,
         translation_key="device_profile_missing" if missing else "install_failed",
-        translation_placeholders={"name": entry.title, "error": error},
+        translation_placeholders=placeholders,
     )
 
 
