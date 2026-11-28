@@ -115,6 +115,7 @@ async def async_get_config_entry_diagnostics(
                 "muted": state.muted,
                 "app_id": state.app_id,
                 "app_name": state.app_name,
+                "playback": asdict(state.playback) if state.playback else None,
                 "device_info": asdict(state.info) if state.info else None,
             },
             "apps": {

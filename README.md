@@ -67,6 +67,7 @@ TV back to what you were watching when it is done.
 | **Return** to what was playing afterwards | ✅ | – | – | – |
 | **Touchpad** / pointer control | ✅ | – | – | – |
 | Know which app is on screen | ✅ | – | ✅ | ✅ |
+| **Playing / paused** state, read from the TV itself ([details](#%EF%B8%8F-playing-or-paused-read-from-the-tv), new in 0.4.0) | ✅ on [supported models](#%EF%B8%8F-playing-or-paused-read-from-the-tv) | – | – | – |
 | Open web links and YouTube videos | ✅ | – | ✅ | partial |
 | Frame art from HA | list, show, upload, crop, mattes | – | on/off | list, upload, mattes, slideshow, brightness |
 
@@ -117,9 +118,11 @@ automation, such as a phone notification, still runs:
 ```yaml
     actions:
       - if:
-          - condition: state
-            entity_id: media_player.living_room_tv
-            state: "on"
+          - condition: not
+            conditions:
+              - condition: state
+                entity_id: media_player.living_room_tv
+                state: ["off", "unavailable"]
         then:
           - action: samstream.play_stream
             target:
@@ -284,6 +287,59 @@ actions:
       app_id: "3201907018807"   # Netflix
 ```
 
+### ⏯️ Playing or paused, read from the TV
+
+Apps on the TV do not tell Home Assistant whether they are playing. Samstream's notifier reads it
+from the TV's video decoder instead, so it needs no help from the app. The media player shows
+`playing` or `paused`, and `on` when no video is running or the TV cannot tell.
+
+```yaml
+automation:
+  - alias: "Movie paused: lights up"
+    triggers:
+      - trigger: state
+        entity_id: media_player.living_room_tv
+        to: "paused"
+        for: 2
+    actions:
+      - action: light.turn_on
+        target:
+          area_id: living_room
+        data:
+          brightness_pct: 40
+
+  - alias: "Movie playing: lights down"
+    triggers:
+      - trigger: state
+        entity_id: media_player.living_room_tv
+        to: "playing"
+    actions:
+      - action: light.turn_off
+        target:
+          area_id: living_room
+```
+
+The TV marks which decoder reading it has as soon as the notifier starts; there is nothing to set
+up. The media player's `playback_line` attribute names it:
+
+| `playback_line` | Measured on | Checked with |
+|---|---|---|
+| `sdp_dv` | QE55Q64D (Tizen 9), by [@Blacksuite](https://github.com/Blacksuite) | Netflix, YouTube, Plex, Live TV, HDMI, with their own probe app |
+| `sdp_ovde` | QN800C (Tizen 9) | YouTube only |
+| no attribute | the TV cannot tell, or the notifier is not running | the media player stays `on` / `off` |
+
+Good to know:
+
+- While Samstream shows its own camera or message, the media player stays `on`.
+- Where the TV can tell, the state is `playing` or `paused` rather than `on`: in automations,
+  test for "not `off`", and trigger on `from: "off"` to catch the TV turning on.
+- The state follows the check interval (10 seconds by default, down to 3 under
+  **Configure → Network**). Play/pause and camera takeovers ask the TV at that moment.
+- It needs the notifier, which starts with the Samstream app: open the app once after the TV
+  restarts. That needs Developer Mode and app signing set up in Home Assistant.
+- The thresholds are model specific. If your TV reports the wrong state, open an issue with the
+  integration's diagnostics, which include the reading and its rate.
+
 ### 🎮 A real remote and a touchpad
 
 The dashboard card has the D-pad, OK, Back, Home, Menu, volume, mute, every installed app with
@@ -344,6 +400,8 @@ actions:
 
 ### And more
 
+- ⏯️ **Playing or paused**, read from the TV itself, on [supported
+  models](#%EF%B8%8F-playing-or-paused-read-from-the-tv).
 - ↩️ **Seamless takeover.** Samstream pauses what you were watching, shows the camera or
   message, then reopens the app and resumes it, switches back to HDMI or Live TV (with
   local control), or switches the TV off again if it was off.
@@ -433,7 +491,7 @@ One device per TV. `has_entity_name` throughout, so names read as *TV name: enti
 
 | Platform | Entities |
 |---|---|
-| `media_player` | The TV itself: power, volume, mute, source, app, playback keys. The target for every [action](#actions). |
+| `media_player` | The TV itself: power, volume, mute, source, app, playback keys, and [playing or paused](#%EF%B8%8F-playing-or-paused-read-from-the-tv) where the TV can tell. The target for every [action](#actions). |
 | `binary_sensor` | Developer Mode, Samstream app installed, Local control connected, TV camera privacy shutter, Energy saving, Motion, and (local control) accessibility toggles: Voice guide, High contrast, Colour inversion, Greyscale |
 | `sensor` | Developer host IP, Current app, and (local control) Channel, Ambient light, Sound detected, Remote battery, Wi-Fi signal, Screen orientation |
 | `select` | (local control) Input, Picture mode, Sound mode, Sound output, listed by the TV's own names |
@@ -510,7 +568,7 @@ control → Remove**, without deleting the device.
 ## Data updates
 
 - The media player and most sensors check the TV every 10 seconds (power, volume, mute,
-  current app); change this from 3 to 300 seconds under **Configure → Network**. The app list
+  current app, playing or paused); change this from 3 to 300 seconds under **Configure → Network**. The app list
   refreshes every 6 hours, or on demand.
 - With **local control** paired, the TV connects to Home Assistant's local OCF endpoint and
   pushes changes as they happen (power, input, app on screen and most diagnostic sensors).
@@ -533,10 +591,11 @@ Samsung's TVs set some hard limits. Samstream works around what it can; these re
 - **No exact volume over an optical soundbar.** The cable carries sound one way and the TV
   reports volume 0, so with local control the volume slider is hidden while the output is
   optical; volume up and down remain. Whether they move the soundbar depends on your setup.
-- **Playback state is invisible.** The TV does not report whether the app underneath was
-  playing or paused. Samstream pauses it and presses Play afterwards; a pause made through
-  Home Assistant is remembered, but one made with the TV's own remote is not. Turn off
-  *Resume playback afterwards* if that resumes apps you had paused.
+- **Playing or paused is known only on some TVs.** It comes from the video decoder and the
+  readings differ by model ([details](#%EF%B8%8F-playing-or-paused-read-from-the-tv)). Where the TV
+  cannot tell, Samstream pauses the app and presses Play afterwards; a pause made through Home
+  Assistant is remembered, but one made with the TV's own remote is not. Turn off *Resume
+  playback afterwards* if that resumes apps you had paused.
 - **Live TV and HDMI look like "the last app"** without local control. The TV keeps reporting
   the last app as visible after you switch to Live TV or an input, so going back can reopen
   that app instead of staying on Live TV. With local control, Samstream switches back to the
@@ -645,6 +704,9 @@ It builds on the work of others:
 
 - [ssander96](https://github.com/ssander96) asked for the corner camera
   ([#4](https://github.com/Mrslimon/samstream/issues/4)) and pointed to Tizen Notifier.
+- [Blacksuite](https://github.com/Blacksuite) discovered that the video decoder's interrupt rate
+  shows playing or paused, measured it, and contributed the probe
+  ([#3](https://github.com/Mrslimon/samstream/pull/3)) that playback state is built on.
 
 ## License
 

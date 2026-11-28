@@ -57,3 +57,4 @@ tv-app/probe/
 tv-app/notifier-dotnet/bin/
 tv-app/notifier-dotnet/obj/
 .dashgen/
+sdk-linux/

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aiosamstream"
-version = "0.3.1"
+version = "0.4.0"
 description = "Async client for Samsung Tizen TVs: control, sdb sideloading and the Samstream player app"
 readme = "README.md"
 license = "Apache-2.0"

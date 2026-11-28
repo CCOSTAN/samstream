@@ -2,6 +2,27 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.0 (unreleased)
+
+### ⏯️ Playing or paused, read from the TV
+
+- The media player now shows `playing` or `paused`, read from the TV's video decoder, so it needs
+  no help from the app. The TV marks which reading it has (`playback_line` attribute) when the
+  notifier starts.
+- Play/pause and camera takeovers follow what the TV is really doing, including a pause made with
+  the TV's own remote.
+- Known readings: `sdp_dv` (QE55Q64D) and `sdp_ovde` (QN800C, YouTube). Other TVs behave as before.
+
+**Check your automations:** where the TV can tell, the media player is now `playing` or `paused`
+instead of `on`. A condition such as `state: "on"` should become "not `off`". A trigger
+`to: "on"`, or the *turned on* device trigger, will not fire when the TV wakes straight into
+playback: trigger on `from: "off"` instead.
+
+Idea, measurements and first probe by [@Blacksuite](https://github.com/Blacksuite)
+([#3](https://github.com/Mrslimon/samstream/pull/3)). Thank you!
+
+**After updating, restart Home Assistant.** The TV app must update too (0.15.0).
+
 ## 0.3.1 (2026-11-28)
 
 ### 🏠 Back to what you were watching, not Home

@@ -41,6 +41,8 @@ namespace Notifier
     //        text_position, text_size
     //   POST /camera/message?message=..   ts, nonce, "camera/message", message
     //   POST /camera/close?..             ts, nonce, "camera/close"
+    // And whether video is playing or paused (Playback.cs), signed too:
+    //   GET /playback?ts=&nonce=&sig=     ts, nonce, "playback"
     //
     // The HTTP thread only enqueues; a main-loop timer dequeues and acts, so
     // NotificationManager.Post and all drawing run on the app's main thread.
@@ -67,6 +69,7 @@ namespace Notifier
         private byte[] _key;
         private Tizen.NUI.Timer _drainTimer;
         private readonly CornerCamera _camera = new CornerCamera();
+        private readonly Playback _playback = new Playback();
         private readonly ConcurrentQueue<Action> _actions = new ConcurrentQueue<Action>();
 
         protected override void OnCreate()
@@ -75,6 +78,7 @@ namespace Notifier
             _key = LoadKey();
             CornerCamera.StayBehind();
 
+            _playback.Start();
             StartServer();
 
             // Drain the queues on the main loop (Post and NUI need that thread).
@@ -200,6 +204,17 @@ namespace Notifier
             }
 
             var q = ctx.Request.QueryString;
+            if (path == "/playback")
+            {
+                if (!Authorized(q["ts"], q["nonce"], q["sig"], "playback"))
+                {
+                    Log.Error(Tag, "UNAUTHORIZED");
+                    TryRespond(ctx, 401, "unauthorized");
+                    return;
+                }
+                TryRespond(ctx, 200, _playback.Json());
+                return;
+            }
             if (path.StartsWith("/camera", StringComparison.Ordinal))
             {
                 HandleCamera(ctx, path);

@@ -133,6 +133,10 @@ class _Interruption:
     ocf_input: str | None = None
 
 
+# How long our own Play or Pause counts for more than the decoder, which needs
+# about 1.5 seconds to show it.
+OWN_KEY_SECONDS = 3
+
 # The app the TV names (local control) while its Home screen is up.
 TV_HOME_APP = "com.samsung.tv.csfs"
 
@@ -184,6 +188,8 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         self._interruption: _Interruption | None = None
         # App (or "" for none) on screen when we last sent Pause; None after Play.
         self._paused_app: str | None = None
+        # Our last Play or Pause: the state it asked for, the app, and until when.
+        self._own_key: tuple[str, str | None, float] | None = None
         self._cancel_return: CALLBACK_TYPE | None = None
         # The camera on screen: its play command, stream, and whether a frame showed.
         self._play_seq: int | None = None
@@ -218,10 +224,20 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
 
     @property
     def state(self) -> MediaPlayerState:
-        """On or off: the TV does not report whether an app is playing."""
-        return (
-            MediaPlayerState.ON if self.coordinator.data.is_on else MediaPlayerState.OFF
-        )
+        """Playing or paused where the video decoder tells, else on or off."""
+        data = self.coordinator.data
+        if not data.is_on:
+            return MediaPlayerState.OFF
+        # Our own camera or message runs the decoder too: a doorbell must not
+        # read as a film starting.
+        if self._interruption is not None or data.app_id == SAMSTREAM_APP_ID:
+            return MediaPlayerState.ON
+        playback = data.playback.state if data.playback else None
+        if playback == "playing":
+            return MediaPlayerState.PLAYING
+        if playback == "paused":
+            return MediaPlayerState.PAUSED
+        return MediaPlayerState.ON
 
     @property
     def app_id(self) -> str | None:
@@ -334,6 +350,9 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         codes, the same in every TV language, so automations can rely on them.
         """
         attributes: dict[str, Any] = {"frame_tv": True} if self._frame else {}
+        if (playback := self.coordinator.data.playback) is not None:
+            # The decoder line marked on this TV: playing/paused come from it.
+            attributes["playback_line"] = playback.line
         ocf = self.coordinator.data.ocf
         if ocf is not None and ocf.sound_output:
             attributes["sound_output"] = ocf.sound_output
@@ -388,22 +407,51 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         """Play key."""
         await self._async_key("KEY_PLAY")
         self._paused_app = None
+        self._expect_playback("playing")
 
     async def async_media_pause(self) -> None:
         """Pause key."""
         await self._async_key("KEY_PAUSE")
         self._paused_app = self.coordinator.data.app_id or ""
+        self._expect_playback("paused")
 
     async def async_media_play_pause(self) -> None:
-        """Toggle: the TV does not report playback, so undo our own last key.
+        """Toggle by what the video decoder shows.
 
-        The first press pauses; the next one plays, unless the app on screen
-        changed in between (then it pauses again).
+        Where it cannot tell, undo our own last key: the first press pauses; the
+        next one plays, unless the app on screen changed in between (then it
+        pauses again).
         """
-        if self._paused_app == (self.coordinator.data.app_id or ""):
+        paused = await self._async_paused()
+        if paused is None:
+            paused = self._paused_app == (self.coordinator.data.app_id or "")
+        if paused:
             await self.async_media_play()
         else:
             await self.async_media_pause()
+
+    async def _async_paused(self) -> bool | None:
+        """Ask the TV now: paused, playing, or None when it cannot tell."""
+        if self._own_key is not None:
+            state, app_id, until = self._own_key
+            if app_id == self.coordinator.data.app_id and self.hass.loop.time() < until:
+                return state == "paused"
+        playback = await self.coordinator.async_current_playback()
+        if playback is None or playback.state not in ("playing", "paused"):
+            return None
+        return playback.state == "paused"
+
+    @callback
+    def _expect_playback(self, state: str) -> None:
+        """Show the result of our own key now; the next poll confirms it."""
+        data = self.coordinator.data
+        if data.playback is None or data.playback.state not in ("playing", "paused"):
+            return
+        until = self.hass.loop.time() + OWN_KEY_SECONDS
+        self._own_key = (state, data.app_id, until)
+        self.coordinator.async_set_updated_data(
+            replace(data, playback=replace(data.playback, state=state))
+        )
 
     async def async_media_stop(self) -> None:
         """Stop key."""
@@ -946,9 +994,14 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             previous = None
         if previous == SAMSTREAM_APP_ID:
             previous = None
-        # The TV does not report playback; a pause sent through HA (card,
-        # automation) is the one thing known. Paused stays paused afterwards.
-        paused = previous is not None and self._paused_app == previous
+        # Asked before Samstream takes over, whose own video would count. Where
+        # the TV cannot tell, a pause sent through HA (card, automation) is the
+        # one thing known. Paused stays paused afterwards.
+        paused = None
+        if previous is not None:
+            paused = await self._async_paused()
+            if paused is None:
+                paused = self._paused_app == previous
         resume = (
             previous is not None
             and not paused

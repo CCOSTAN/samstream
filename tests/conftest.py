@@ -66,6 +66,16 @@ def no_notifier() -> Generator[dict[str, AsyncMock]]:
         each.stop()
 
 
+@pytest.fixture(autouse=True)
+def playback() -> Generator[AsyncMock]:
+    """The TV cannot tell playing from paused unless a test says more."""
+    with patch(
+        "custom_components.samstream.coordinator.async_playback",
+        AsyncMock(return_value=None),
+    ) as mock:
+        yield mock
+
+
 @pytest.fixture
 def mock_tv() -> Generator[MagicMock]:
     """The library client used by the integration (not the config flow)."""

@@ -22,9 +22,12 @@ from custom_components.samstream.const import (
 from custom_components.samstream.notifier import (
     CAMERA_FIELDS,
     NOTIFIER_KEY_FILE,
+    PLAYBACK_STATES,
+    Playback,
     async_camera_message,
     async_close_camera,
     async_notifier_alive,
+    async_playback,
     async_post_native,
     async_show_camera,
     signed_camera_url,
@@ -188,3 +191,49 @@ def test_notifier_accepts_what_home_assistant_sends() -> None:
     for name in CAMERA_FIELDS:
         assert f'q["{name}"]' in program
     assert f"hold > {MAX_CORNER_SECONDS}" in program
+
+    playback = (folder / "Playback.cs").read_text(encoding="utf-8")
+    assert 'path == "/playback"' in program
+    assert 'q["sig"], "playback")' in program
+    for key in ("line", "state", "rate"):
+        assert f'\\"{key}\\":' in playback
+    for state in PLAYBACK_STATES:
+        assert f'"{state}"' in playback
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        (
+            {"json": {"line": "sdp_dv", "state": "paused", "rate": 24}},
+            Playback("sdp_dv", "paused", 24),
+        ),
+        # Still measuring: the line is marked, the state not yet known.
+        (
+            {"json": {"line": "sdp_ovde", "state": "", "rate": 0}},
+            Playback("sdp_ovde", None, 0),
+        ),
+        # No known decoder line on this TV.
+        ({"json": {"line": "", "state": "", "rate": 0}}, None),
+        # A notifier from before this treats the request as a bad notification.
+        ({"status": 401, "text": "unauthorized"}, None),
+        ({"text": "ok"}, None),
+        ({"json": ["playing"]}, None),
+        ({"exc": TimeoutError()}, None),
+    ],
+)
+async def test_playback(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    answer: dict,
+    expected: Playback | None,
+) -> None:
+    aioclient_mock.get(f"http://{HOST}:8181/playback", **answer)
+    assert await async_playback(hass, HOST, SECRET) == expected
+    if expected:
+        url = aioclient_mock.mock_calls[0][1]
+        signed = "\n".join([url.query["ts"], url.query["nonce"], "playback"])
+        assert (
+            url.query["sig"]
+            == hmac.new(SECRET.encode(), signed.encode(), hashlib.sha256).hexdigest()
+        )

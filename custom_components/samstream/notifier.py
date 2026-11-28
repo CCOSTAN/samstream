@@ -2,8 +2,9 @@
 
 The notifier posts a real Samsung notification (title + text, with a chime) over
 whatever is playing, which the web-app notice cannot do, and draws the corner
-camera there. HA reaches it with plain HTTP on the TV's LAN address (GET for a
-notification, POST for the camera). Only HA may use it: every request is signed
+camera there. It also says whether video is playing or paused. HA reaches it with
+plain HTTP on the TV's LAN address (GET for a notification and the playback
+state, POST for the camera). Only HA may use it: every request is signed
 with HMAC-SHA256 over its fields, using the TV's per-TV secret, and carries a
 timestamp and a single-use nonce so a captured request cannot be replayed. The
 notifier refuses anything missing, stale, replayed or wrongly signed.
@@ -21,6 +22,7 @@ import logging
 import secrets
 import time
 import zipfile
+from dataclasses import dataclass
 from http import HTTPStatus
 
 import aiohttp
@@ -42,6 +44,9 @@ NOTIFIER_KEY_FILE = "res/shared.key"
 _SKEW_SECONDS = 30
 _TIMEOUT = aiohttp.ClientTimeout(total=5)
 _HEALTH_TIMEOUT = aiohttp.ClientTimeout(total=3)
+# Asked on every poll, so a silent TV must not hold the poll up.
+_PLAYBACK_TIMEOUT = aiohttp.ClientTimeout(total=2)
+PLAYBACK_STATES = ("playing", "paused", "none")
 # The corner camera request's fields, in the order the notifier signs them.
 CAMERA_FIELDS = (
     "corner",
@@ -179,6 +184,42 @@ async def async_notifier_alive(hass: HomeAssistant, host: str) -> bool:
     except (aiohttp.ClientError, TimeoutError) as err:
         _LOGGER.debug("Notifier health check failed on %s: %s", host, err)
         return False
+
+
+@dataclass(frozen=True)
+class Playback:
+    """What the TV's video decoder shows."""
+
+    # The decoder interrupt line this TV has ("sdp_dv", "sdp_ovde").
+    line: str
+    # "playing", "paused" or "none"; None while the notifier is still measuring.
+    state: str | None
+    # Interrupts per second, for calibrating another model.
+    rate: int
+
+
+async def async_playback(
+    hass: HomeAssistant, host: str, secret: str
+) -> Playback | None:
+    """Ask whether video is playing; None when the TV cannot tell.
+
+    None covers a notifier that is not running or predates this, and a TV with
+    no known decoder line.
+    """
+    session = async_get_clientsession(hass)
+    url = _signed_url(host, secret, "/playback", ["playback"], {})
+    try:
+        async with session.get(url, timeout=_PLAYBACK_TIMEOUT) as resp:
+            if resp.status != HTTPStatus.OK:
+                return None
+            answer = await resp.json(content_type=None)
+        line, state, rate = answer["line"], answer["state"], int(answer["rate"])
+    except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError) as err:
+        _LOGGER.debug("No playback state from %s: %s", host, err)
+        return None
+    if not isinstance(line, str) or not line:
+        return None
+    return Playback(line, state if state in PLAYBACK_STATES else None, rate)
 
 
 async def async_post_native(  # noqa: PLR0913 - one argument per notification field

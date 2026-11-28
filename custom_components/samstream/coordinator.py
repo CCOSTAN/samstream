@@ -25,6 +25,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from .const import (
     APP_SCAN_INTERVAL,
     CONF_SCAN_INTERVAL,
+    CONF_TV_SECRET,
     CONF_WOL_TARGET,
     DOMAIN,
     OCF_FRESH,
@@ -32,6 +33,7 @@ from .const import (
 )
 from .installer import async_list_apps
 from .logos import async_app_logos
+from .notifier import Playback, async_playback
 
 if TYPE_CHECKING:
     from . import SamstreamConfigEntry
@@ -54,6 +56,8 @@ class SamstreamState:
     app_name: str | None = None
     # What the TV reports over local control (OCF); None when that is off.
     ocf: OcfTvState | None = None
+    # What the video decoder shows, from the notifier; None when it cannot tell.
+    playback: Playback | None = None
 
 
 def default_wol_target(host: str) -> str:
@@ -154,7 +158,18 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
                 info=info,
                 app_id=app_id,
                 app_name=app_name,
+                playback=await self.async_current_playback(),
             )
+        )
+
+    async def async_current_playback(self) -> Playback | None:
+        """Playing or paused right now (fresh check); None when unknown."""
+        # No secret yet means nothing of ours on the TV could answer.
+        secret = self.config_entry.data.get(CONF_TV_SECRET)
+        if not secret:
+            return None
+        return await async_playback(
+            self.hass, self.config_entry.data[CONF_HOST], str(secret)
         )
 
     def ocf_state(self) -> OcfTvState | None:
