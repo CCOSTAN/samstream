@@ -16,7 +16,12 @@ from .exceptions import (
     SdbError,
 )
 from .models import AppStatus, DeviceInfo
-from .sdb import InstallResult, SdbClient, generate_key
+from .sdb import (
+    InstallResult,
+    SdbClient,
+    generate_key,
+    needs_device_profile,
+)
 from .tv import SamsungTV
 from .wol import send_magic_packet
 
@@ -41,6 +46,7 @@ __all__ = [
     "SdbConnectionError",
     "SdbError",
     "generate_key",
+    "needs_device_profile",
     "parse_app_list",
     "send_magic_packet",
     "youtube_id",

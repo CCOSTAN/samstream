@@ -8,6 +8,7 @@ import "@fontsource/readex-pro/arabic-600.css";
 import "@fontsource/readex-pro/latin-600.css";
 import "./styles.css";
 import { App, type AppElements, type Connection } from "./app";
+import { applyCssVariableFallback } from "./cssvars";
 import { parseOpen, parsePayload, readLaunchPayload } from "./launch";
 import { resolveLanguage, strings } from "./i18n";
 import { parseMedia, parseNotice } from "./notice";
@@ -46,6 +47,7 @@ async function boot(): Promise<void> {
   const { settings, source, config, session } = await loadSettings(xhrFetch, storage());
   const language = resolveLanguage(settings.language, navigator.language);
   document.documentElement.dataset.theme = settings.theme;
+  applyCssVariableFallback(document, settings.theme);
   console.log(`[samstream] settings from ${source}: ${JSON.stringify(settings)}`);
 
   const text = strings(language);

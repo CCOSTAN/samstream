@@ -194,7 +194,7 @@
       },
       "import_certificates": {
         "title": "استيراد الشهادات",
-        "description": "استخدم شهادة مؤلف وشهادة موزّع من سامسونج لديك مسبقًا (من مدير الشهادات في Tizen Studio أو من Apps2Samsung). انسخ الملفين أولًا إلى مجلد مُدرج ضمن allowlist_external_dirs في configuration.yaml. يجب أن تتضمّن شهادة الموزّع هذا التلفاز.",
+        "description": "استخدم شهادة مؤلف وشهادة موزّع من سامسونج لديك مسبقًا (من مدير الشهادات في Tizen Studio أو من Apps2Samsung). انسخ الملفين أولًا إلى مجلد مُدرج ضمن allowlist_external_dirs في configuration.yaml. يجب أن تتضمّن شهادة الموزّع هذا التلفاز. أبقِ الملف device-profile.xml في مجلد شهادة التوزيع نفسه: تحتاجه أجهزة التلفاز من طراز 2018 وما قبله.",
         "data": {
           "author_p12": "شهادة المؤلف",
           "distributor_p12": "شهادة الموزّع",
@@ -550,6 +550,9 @@
     },
     "sdb_host_reversed": {
       "message": "وضع المطوّر على {name} مضبوط على {developer_host}: وهو عنوان Home Assistant ‏{ha_host} معكوسًا. راجع الإعدادات ← الإصلاحات."
+    },
+    "device_profile_missing": {
+      "message": "يعمل {name} بإصدار Tizen قديم يحتاج إلى ملف تعريف الجهاز الخاص بالشهادة، وهو غير محفوظ. افتح Samstream ← تهيئة ← توقيع التطبيق وسجّل الدخول بحساب سامسونج مرة أخرى (أو استورد شهادات بجوارها الملف device-profile.xml)، ثم أعد التثبيت. ردّ التلفاز: {error}"
     },
     "certificate_missing_tv": {
       "message": "شهادة سامسونج لا تشمل {name} بعد (DUID ‏{duid}). سجّل الدخول إلى سامسونج مرة أخرى من Samstream ← تهيئة ← توقيع التطبيق: الشهادة الجديدة تشمل كل أجهزة التلفاز."

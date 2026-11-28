@@ -754,7 +754,6 @@ html[lang="en"] .cam-close-hint {
 /* ---- Full-screen message --------------------------------------------- */
 
 #notice {
-  --tone: var(--accent);
   position: absolute;
   inset: 0;
   display: flex;
@@ -764,20 +763,8 @@ html[lang="en"] .cam-close-hint {
   background: var(--bg);
 }
 
-#notice[data-severity="warning"] {
-  --tone: var(--warning);
-}
-
-#notice[data-severity="alert"] {
-  --tone: var(--alert);
-}
-
 /* Success: the ring and tick draw themselves, a glow bursts once from the icon,
    and the whole field holds a soft green. */
-#notice[data-severity="success"] {
-  --tone: var(--success);
-}
-
 #notice[data-severity="success"] .notice-icon {
   animation:
     success-pop 700ms cubic-bezier(0.2, 1.6, 0.4, 1) both,
@@ -837,7 +824,7 @@ html[lang="en"] .cam-close-hint {
   inset-block-start: 0;
   inset-inline: 0;
   height: 14px;
-  background: var(--tone);
+  background: var(--accent);
 }
 
 .notice-icon {
@@ -849,7 +836,33 @@ html[lang="en"] .cam-close-hint {
   margin-block-end: 44px;
   border-radius: 50%;
   background: var(--well);
-  color: var(--tone);
+  color: var(--accent);
+}
+
+/* The severity colors the card's top band and the icon. Spelled out rather than
+   carried by a custom property, which cssvars.ts cannot resolve per element. */
+#notice[data-severity="warning"] .notice-card::before {
+  background: var(--warning);
+}
+
+#notice[data-severity="warning"] .notice-icon {
+  color: var(--warning);
+}
+
+#notice[data-severity="alert"] .notice-card::before {
+  background: var(--alert);
+}
+
+#notice[data-severity="alert"] .notice-icon {
+  color: var(--alert);
+}
+
+#notice[data-severity="success"] .notice-card::before {
+  background: var(--success);
+}
+
+#notice[data-severity="success"] .notice-icon {
+  color: var(--success);
 }
 
 #notice[data-severity="alert"] .notice-icon {

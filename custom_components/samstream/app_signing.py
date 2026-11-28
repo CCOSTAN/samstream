@@ -35,6 +35,8 @@ class SigningSetup:
     distributor: SigningIdentity
     source: str
     email: str | None = None
+    # `device-profile.xml`, which TVs on Tizen 4.0 and older need before installing.
+    device_profile: bytes | None = None
 
     @property
     def duids(self) -> list[str]:
@@ -113,11 +115,13 @@ def _setup_from_dict(
     distributor: dict[str, object],
 ) -> SigningSetup:
     email = data.get("email")
+    profile = data.get("device_profile")
     return SigningSetup(
         author=_identity_from_dict(author),
         distributor=_identity_from_dict(distributor),
         source=str(data.get("source", SOURCE_IMPORT)),
         email=str(email) if email else None,
+        device_profile=str(profile).encode() if profile else None,
     )
 
 
@@ -127,6 +131,11 @@ async def async_save_signing(hass: HomeAssistant, setup: SigningSetup) -> None:
         {
             "source": setup.source,
             "email": setup.email,
+            "device_profile": (
+                setup.device_profile.decode(errors="replace")
+                if setup.device_profile
+                else None
+            ),
             "author": _identity_to_dict(setup.author),
             "distributor": _identity_to_dict(setup.distributor),
         }

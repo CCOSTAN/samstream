@@ -7,7 +7,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from aiosamstream import SdbConnectionError, SdbError
+from aiosamstream import SdbConnectionError, SdbError, needs_device_profile
 from aiosamstream.sdb import KEY_COMMENT, SdbClient, android_public_key, generate_key
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
@@ -220,3 +220,68 @@ async def test_installed_apps_garbage(sdbd: Any) -> None:
     async with client(sdbd) as sdb:
         with pytest.raises(SdbError, match="No app listing"):
             await sdb.installed_apps()
+
+
+def completed(path: str) -> dict[str, list[str]]:
+    """Shell answers for an install of `path` that succeeds."""
+    return {f"0 vd_appinstall {APP} {path}": [f"app_id[{APP}] install completed\n"]}
+
+
+@pytest.mark.parametrize(
+    ("version", "profile_path"),
+    [
+        ("2.4", "/home/developer/device-profile.xml"),
+        ("3.0", f"{TOOLS}/device-profile.xml"),
+        ("4.0", f"{TOOLS}/device-profile.xml"),
+        ("5.0", None),
+        ("9.0", None),
+    ],
+)
+async def test_install_pushes_device_profile_to_old_tvs(
+    sdbd: Any, version: str, profile_path: str | None
+) -> None:
+    sdbd.capability = f"platform_version:{version}\nsdk_toolpath:{TOOLS}\n"
+    package = f"{TOOLS}/samstream-install.wgt"
+    sdbd.shell = completed(package)
+    async with client(sdbd) as sdb:
+        await sdb.install(b"PK", APP, device_profile=b"<Profile/>")
+
+    expected = {package: b"PK"}
+    if profile_path:
+        expected[profile_path] = b"<Profile/>"
+    assert sdbd.pushed == expected
+
+
+async def test_install_without_profile_pushes_only_the_package(sdbd: Any) -> None:
+    sdbd.capability = f"platform_version:3.0\nsdk_toolpath:{TOOLS}\n"
+    sdbd.shell = completed(f"{TOOLS}/samstream-install.wgt")
+    async with client(sdbd) as sdb:
+        await sdb.install(b"PK", APP)
+
+    assert list(sdbd.pushed) == [f"{TOOLS}/samstream-install.wgt"]
+
+
+async def test_capability_drops_length_prefix(sdbd: Any) -> None:
+    body = "platform_version:3.0\nsdk_toolpath:/opt/usr/apps/tmp\n"
+    sdbd.capability = len(body).to_bytes(2, "little").decode() + body
+    async with client(sdbd) as sdb:
+        assert await sdb.platform_version() == (3, 0)
+
+
+@pytest.mark.parametrize("capability", ["", "platform_version:unknown\n"])
+async def test_platform_version_unknown(sdbd: Any, capability: str) -> None:
+    sdbd.capability = capability
+    async with client(sdbd) as sdb:
+        assert await sdb.platform_version() is None
+    assert not needs_device_profile(None)
+
+
+async def test_install_failure_logs_the_tv_log(
+    sdbd: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    sdbd.shell[INSTALL] = [f"install {APP}\napp_id[{APP}] install failed[118]\n"]
+    async with client(sdbd) as sdb:
+        with pytest.raises(SdbError, match="failed: 118"):
+            await sdb.install(b"PK", APP)
+
+    assert "(Tizen 9.0). TV log: install SmStrm0001.Samstream" in caplog.text

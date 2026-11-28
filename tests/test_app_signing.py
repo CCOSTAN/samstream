@@ -5,6 +5,7 @@ import datetime as dt
 import io
 import json
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -437,7 +438,9 @@ async def test_obtain_adds_tv_and_keeps_author(
 async def test_obtain_when_already_covered(
     hass: HomeAssistant, setup_entry: MockConfigEntry
 ) -> None:
-    await async_save_signing(hass, setup_for([DUID]))
+    await async_save_signing(
+        hass, replace(setup_for([DUID]), device_profile=b"<Profile/>")
+    )
     with (
         patch(
             "custom_components.samstream.installer.async_read_duid",
@@ -479,6 +482,7 @@ def sdb() -> MagicMock:
     client.connect = AsyncMock()
     client.close = AsyncMock()
     client.duid = AsyncMock(return_value=DUID)
+    client.platform_version = AsyncMock(return_value=(9, 0))
     client.install = AsyncMock(
         return_value=InstallResult(SAMSTREAM_APP_ID, ["install completed"])
     )
@@ -562,3 +566,67 @@ async def test_read_duid(
 ) -> None:
     assert await installer.async_read_duid(hass, setup_entry) == DUID
     sdb.close.assert_awaited()
+
+
+async def test_obtain_fetches_a_missing_device_profile(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    """A setup stored without the profile: signing in again gets and keeps it."""
+    current = setup_for([DUID])
+    await async_save_signing(hass, current)
+    with (
+        patch(
+            "custom_components.samstream.installer.async_read_duid",
+            AsyncMock(return_value=DUID),
+        ),
+        patch(
+            "custom_components.samstream.installer.request_author", AsyncMock()
+        ) as request_author,
+        patch(
+            "custom_components.samstream.installer.request_distributor",
+            AsyncMock(return_value=(identity([DUID]), b"<Profile/>")),
+        ),
+    ):
+        await installer.async_obtain_samsung_certificates(hass, setup_entry, ACCOUNT)
+
+    request_author.assert_not_awaited()
+    stored = await async_load_signing(hass)
+    assert stored is not None
+    assert stored.device_profile == b"<Profile/>"
+    assert stored.author.chain == current.author.chain
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (b"<Profile></Profile>", b"<Profile></Profile>"),
+        (b"not a profile", None),
+        (None, None),
+    ],
+)
+async def test_import_takes_the_device_profile_next_to_it(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    tmp_path: Path,
+    content: bytes | None,
+    expected: bytes | None,
+) -> None:
+    hass.config.allowlist_external_dirs = {str(tmp_path)}
+    write_p12(tmp_path / "author.p12", identity(), b"pw")
+    write_p12(tmp_path / "distributor.p12", identity([DUID]), b"pw")
+    if content is not None:
+        (tmp_path / "device-profile.xml").write_bytes(content)
+    with patch(
+        "custom_components.samstream.installer.async_read_duid",
+        AsyncMock(return_value=DUID),
+    ):
+        await installer.async_import_certificates(
+            hass,
+            setup_entry,
+            (tmp_path / "author.p12", tmp_path / "distributor.p12"),
+            "pw",
+        )
+
+    stored = await async_load_signing(hass)
+    assert stored is not None
+    assert stored.device_profile == expected

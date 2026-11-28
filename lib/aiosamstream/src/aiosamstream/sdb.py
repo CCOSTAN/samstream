@@ -69,6 +69,27 @@ _INSTALL_FAILED = re.compile(
     r"install failed\[(?P<code>[^\]]*)\][^\n]*?(?:reason:\s*(?P<reason>.*))?$"
 )
 
+# Up to this Tizen version the TV only accepts a package once the distributor's
+# device profile is on it (Tizen Studio calls this "Permit to Install").
+DEVICE_PROFILE_MAX_TIZEN = (4, 0)
+DEVICE_PROFILE_FILE = "device-profile.xml"
+# Before 3.0 the profile goes to a fixed folder instead of the sdk tool path.
+_TOOL_PATH_PROFILE_TIZEN = (3, 0)
+_DEVELOPER_HOME = "/home/developer"
+_DEFAULT_TOOL_PATH = "/home/owner/share/tmp/sdk_tools"
+
+
+def parse_tizen_version(value: str) -> tuple[int, int] | None:
+    """Return (major, minor) of a `platform_version` like `3.0`; None if unknown."""
+    if match := re.match(r"\s*(\d+)\.(\d+)", value):
+        return int(match[1]), int(match[2])
+    return None
+
+
+def needs_device_profile(version: tuple[int, int] | None) -> bool:
+    """Tell whether a TV of this Tizen version wants the device profile first."""
+    return version is not None and version <= DEVICE_PROFILE_MAX_TIZEN
+
 
 def generate_key() -> bytes:
     """Create an RSA key for the AUTH handshake, as PKCS#8 PEM (store and reuse it)."""
@@ -212,15 +233,24 @@ class SdbClient:
         stream = await self._open("capability:")
         try:
             async with asyncio.timeout(self.timeout):
-                raw = (await stream.read_all()).decode(errors="replace")
+                data = await stream.read_all()
         finally:
             await self._close_stream(stream)
+        # sdbd puts a two-byte length in front, which would stick to the first key.
+        if int.from_bytes(data[:2], "little") == len(data) - 2:
+            data = data[2:]
+        raw = data.decode(errors="replace")
         facts: dict[str, str] = {}
         for line in re.split(r"[\n\x00]", raw):
             key, sep, value = line.partition(":")
             if sep and key.strip():
                 facts[key.strip()] = value.strip()
         return facts
+
+    async def platform_version(self) -> tuple[int, int] | None:
+        """Return the TV's Tizen version as (major, minor); None if it says none."""
+        facts = await self.capability()
+        return parse_tizen_version(facts.get("platform_version", ""))
 
     async def duid(self) -> str:
         """Read the DUID a Samsung distributor certificate must list for this TV."""
@@ -260,12 +290,23 @@ class SdbClient:
         wgt: bytes,
         app_id: str,
         *,
+        device_profile: bytes | None = None,
         on_line: Callable[[str], None] | None = None,
     ) -> InstallResult:
-        """Push a signed .wgt to the TV's temp dir and run `vd_appinstall`."""
-        tool_path = (await self.capability()).get(
-            "sdk_toolpath", "/home/owner/share/tmp/sdk_tools"
-        )
+        """Push a signed .wgt to the TV's temp dir and run `vd_appinstall`.
+
+        `device_profile` is the `device-profile.xml` issued with the distributor
+        certificate. It is pushed first on TVs that need it (Tizen 4.0 and older)
+        and ignored on newer ones.
+        """
+        facts = await self.capability()
+        tool_path = facts.get("sdk_toolpath", _DEFAULT_TOOL_PATH)
+        version = parse_tizen_version(facts.get("platform_version", ""))
+        if device_profile and version and needs_device_profile(version):
+            folder = (
+                tool_path if version >= _TOOL_PATH_PROFILE_TIZEN else _DEVELOPER_HOME
+            )
+            await self.push(device_profile, f"{folder}/{DEVICE_PROFILE_FILE}")
         # sdbd splits the command on whitespace, so keep the file name plain.
         remote_path = f"{tool_path}/samstream-install.wgt"
         await self.push(wgt, remote_path)
@@ -281,6 +322,13 @@ class SdbClient:
                 reason = (failure.group("reason") or failure.group("code")).strip()
                 rest = " ".join(lines[index + 1 : index + 2])
                 msg = f"Install of {app_id} failed: {reason} {rest}".strip()
+                # The TV's own log tells apart refusals that share one code.
+                _LOGGER.warning(
+                    "%s (Tizen %s). TV log: %s",
+                    msg,
+                    facts.get("platform_version", "unknown"),
+                    " | ".join(lines),
+                )
                 raise SdbError(msg)
         if not any("install completed" in line for line in lines):
             tail = " | ".join(lines[-3:])

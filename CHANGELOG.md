@@ -2,6 +2,27 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.3.2b1 (2026-11-28)
+
+### 📺 Older TVs: 2017 and 2018 (beta)
+
+Not yet confirmed on a real 2017 or 2018 TV. Please report what you see in
+[#6](https://github.com/Mrslimon/samstream/issues/6).
+
+- **Install:** TVs on Tizen 4.0 and older now get the certificate's device profile before the app,
+  which they need to accept it. This is the likely cause of `install failed: 118`.
+- **Colors:** on 2017 TVs (Tizen 3.0), whose browser is too old for CSS variables, the app now
+  gets its theme colors. Some spacing may still look off.
+- **No notifier on Tizen 3.0:** these TVs have no .NET apps, so native notifications and the
+  corner camera are not available. Messages show full screen in the Samstream app.
+- A refused install now writes the TV's own install log to the Home Assistant log.
+
+**Signed in with Samsung before this version?** On a TV from 2018 or earlier, open
+Samstream → Configure → App signing and sign in again, then press **Install Samstream app**.
+Imported certificates need `device-profile.xml` in the same folder.
+
+**After updating, restart Home Assistant.** The TV app must update too (0.14.2).
+
 ## 0.3.1 (2026-11-28)
 
 ### 🏠 Back to what you were watching, not Home
