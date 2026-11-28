@@ -593,6 +593,7 @@ async def test_obtain_fetches_a_missing_device_profile(
     stored = await async_load_signing(hass)
     assert stored is not None
     assert stored.device_profile == b"<Profile/>"
+    assert stored.author.chain == current.author.chain
 
 
 async def test_obtain_ignores_an_answer_that_is_no_profile(
@@ -617,7 +618,6 @@ async def test_obtain_ignores_an_answer_that_is_no_profile(
         )
 
     assert setup.device_profile is None
-    assert stored.author.chain == current.author.chain
 
 
 @pytest.mark.parametrize(
