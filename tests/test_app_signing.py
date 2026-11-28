@@ -593,6 +593,30 @@ async def test_obtain_fetches_a_missing_device_profile(
     stored = await async_load_signing(hass)
     assert stored is not None
     assert stored.device_profile == b"<Profile/>"
+
+
+async def test_obtain_ignores_an_answer_that_is_no_profile(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    with (
+        patch(
+            "custom_components.samstream.installer.async_read_duid",
+            AsyncMock(return_value=DUID),
+        ),
+        patch(
+            "custom_components.samstream.installer.request_author",
+            AsyncMock(return_value=identity()),
+        ),
+        patch(
+            "custom_components.samstream.installer.request_distributor",
+            AsyncMock(return_value=(identity([DUID]), b"<html>busy</html>")),
+        ),
+    ):
+        setup = await installer.async_obtain_samsung_certificates(
+            hass, setup_entry, ACCOUNT
+        )
+
+    assert setup.device_profile is None
     assert stored.author.chain == current.author.chain
 
 

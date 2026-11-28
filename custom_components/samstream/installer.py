@@ -530,7 +530,7 @@ async def async_obtain_samsung_certificates(
         distributor=distributor,
         source=SOURCE_SAMSUNG,
         email=account.email,
-        device_profile=profile or None,
+        device_profile=_as_device_profile(profile),
     )
     await async_save_signing(hass, setup)
     await async_check_certificate_expiry(hass)
@@ -588,6 +588,11 @@ async def async_bundled_version(hass: HomeAssistant) -> str | None:
         return None
 
 
+def _as_device_profile(data: bytes) -> bytes | None:
+    """Keep only what is a device profile; anything else is asked for again."""
+    return data if b"<Profile" in data else None
+
+
 async def _read_device_profile(
     hass: HomeAssistant, distributor_p12: Path
 ) -> bytes | None:
@@ -598,10 +603,9 @@ async def _read_device_profile(
         if not hass.config.is_allowed_path(str(path)):
             return None
         try:
-            data = path.read_bytes()
+            return _as_device_profile(path.read_bytes())
         except OSError:
             return None
-        return data if b"<Profile" in data else None
 
     return await hass.async_add_executor_job(read)
 
