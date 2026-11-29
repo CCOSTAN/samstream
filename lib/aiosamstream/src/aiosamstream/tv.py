@@ -145,6 +145,10 @@ class SamsungTV:
         except (HttpApiError, TimeoutError) as err:
             msg = f"Cannot reach {self.host}:{REST_PORT}"
             raise SamstreamConnectionError(msg) from err
+        except ResponseError:
+            # Some older TVs (a 2021 QN85A) start the app but answer with a body
+            # samsungtvws cannot parse; the remote channel launch below is harmless.
+            started = None
         if started is not True:
             # Some native apps refuse REST launches; the remote channel works.
             await self._send_commands(

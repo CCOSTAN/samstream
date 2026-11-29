@@ -129,6 +129,17 @@ async def test_launch_falls_back_to_remote_channel() -> None:
     assert command.params["data"]["appId"] == "org.example.native"
 
 
+async def test_launch_with_unparsed_rest_reply_uses_remote_channel() -> None:
+    rest = MagicMock(rest_app_run=AsyncMock(side_effect=ResponseError("bad reply")))
+    tv = tv_with(rest)
+    with patch.object(tv, "_send_commands", AsyncMock()) as remote:
+        await tv.launch_app("SmStrm0001.Samstream")
+
+    assert remote.await_args is not None
+    command = remote.await_args.args[0][0]
+    assert command.params["data"]["action_type"] == "NATIVE_LAUNCH"
+
+
 async def test_launch_with_payload_uses_deep_link() -> None:
     rest = MagicMock(rest_app_run=AsyncMock())
     tv = tv_with(rest)
