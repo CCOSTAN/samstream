@@ -291,7 +291,8 @@ actions:
 
 Apps on the TV do not tell Home Assistant whether they are playing. Samstream's notifier reads it
 from the TV's video decoder instead, so it needs no help from the app. The media player shows
-`playing` or `paused`, and `on` when no video is running or the TV cannot tell.
+`playing` or `paused`, and `on` on the Home screen, when no video is running or when the TV
+cannot tell. Menus that play previews by themselves read as `playing`.
 
 ```yaml
 automation:
@@ -300,7 +301,7 @@ automation:
       - trigger: state
         entity_id: media_player.living_room_tv
         to: "paused"
-        for: 2
+        for: 1
     actions:
       - action: light.turn_on
         target:
@@ -325,7 +326,7 @@ up. The media player's `playback_line` attribute names it:
 | `playback_line` | Measured on | Checked with |
 |---|---|---|
 | `sdp_dv` | QE55Q64D (Tizen 9), by [@Blacksuite](https://github.com/Blacksuite) | Netflix, YouTube, Plex, Live TV, HDMI, with their own probe app |
-| `sdp_ovde` | QN800C (Tizen 9) | YouTube only |
+| `sdp_ovde` | QN800C (Tizen 9) | YouTube (playing, paused), Samsung TV Plus (playing), app menus; HDMI not yet |
 | no attribute | the TV cannot tell, or the notifier is not running | the media player stays `on` / `off` |
 
 Good to know:
@@ -333,10 +334,11 @@ Good to know:
 - While Samstream shows its own camera or message, the media player stays `on`.
 - Where the TV can tell, the state is `playing` or `paused` rather than `on`: in automations,
   test for "not `off`", and trigger on `from: "off"` to catch the TV turning on.
-- The state follows the check interval (10 seconds by default, down to 3 under
-  **Configure → Network**). Play/pause and camera takeovers ask the TV at that moment.
-- It needs the notifier, which starts with the Samstream app: open the app once after the TV
-  restarts. That needs Developer Mode and app signing set up in Home Assistant.
+- While an app or input is in front, the state is asked every second. Turning on and changing
+  apps follow the check interval (10 seconds by default, down to 3 under
+  **Configure → Network**).
+- It needs the notifier, which Home Assistant starts when it finds the TV on without it. That
+  needs Developer Mode and app signing set up in Home Assistant.
 - The thresholds are model specific. If your TV reports the wrong state, open an issue with the
   integration's diagnostics, which include the reading and its rate.
 

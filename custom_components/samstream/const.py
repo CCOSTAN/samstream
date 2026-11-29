@@ -76,6 +76,15 @@ SCAN_INTERVAL: Final = timedelta(seconds=10)
 CONF_SCAN_INTERVAL: Final = "scan_interval"
 MIN_SCAN_SECONDS: Final = 3
 MAX_SCAN_SECONDS: Final = 300
+# Playing or paused is asked this often on its own (one small request to the
+# notifier) while an app or input is in front, so a pause shows within seconds.
+PLAYBACK_INTERVAL: Final = timedelta(seconds=1)
+# A TV that is on without its notifier (after standby or an app update) gets it
+# started; each further try waits twice as long, up to the maximum.
+NOTIFIER_RETRY: Final = timedelta(seconds=30)
+NOTIFIER_RETRY_MAX: Final = timedelta(minutes=10)
+# The TV's Home screen, as local control names it.
+TV_HOME_APP: Final = "com.samsung.tv.csfs"
 # Installed apps rarely change; rescanning ~18 known IDs takes about 0.5 s.
 APP_SCAN_INTERVAL: Final = timedelta(minutes=30)
 # Samsung certificates last a year; warn (and renew on sign-in) this early.

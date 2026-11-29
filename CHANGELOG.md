@@ -2,6 +2,29 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.0b2 (2026-11-29)
+
+A second beta, fixing what testing 0.4.0b1 on a QN800C showed.
+
+**Check your automations:** where the TV can tell, the media player is now `playing` or `paused`
+instead of `on`. A condition such as `state: "on"` should become "not `off`". A trigger
+`to: "on"`, or the *turned on* device trigger, will not fire when the TV wakes straight into
+playback: trigger on `from: "off"` instead. Everything else new since 0.3.1 is under 0.4.0b1.
+
+### ⏯️ Playing or paused
+
+- **Fixed:** Samsung TV Plus read as `paused` while it was playing. It runs on a second video
+  decoder, which is now counted too.
+- **Fixed:** the state stayed unknown after the TV had been in standby or the TV app had updated,
+  until Samstream was opened on the TV. Home Assistant now starts the notifier itself.
+- **Faster:** while an app or input is in front, playing or paused is asked every second, so a
+  pause shows within a few seconds. This is one small request to the TV; it stops on the Home
+  screen, in Samstream and while the TV is off.
+- The Home screen reads `on`, also while a preview plays behind it.
+- A paused video no longer drops back to `on` now and then (seen with 25 fps video).
+
+**After updating, restart Home Assistant.** The TV app must update too (0.15.1).
+
 ## 0.4.0b1 (2026-11-28)
 
 A beta, for testing before 0.4.0.

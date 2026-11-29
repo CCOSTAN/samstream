@@ -59,6 +59,11 @@ def no_notifier() -> Generator[dict[str, AsyncMock]]:
         patch(f"custom_components.samstream.media_player.{name}", mocks[key])
         for key, name in calls.items()
     ]
+    # The coordinator starts a missing notifier by itself, through the same two.
+    patches += [
+        patch(f"custom_components.samstream.coordinator.{calls[key]}", mocks[key])
+        for key in ("alive", "start")
+    ]
     for each in patches:
         each.start()
     yield mocks

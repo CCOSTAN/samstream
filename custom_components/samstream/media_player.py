@@ -63,6 +63,7 @@ from .const import (
     MAX_CORNER_SECONDS,
     SOURCE_HOME,
     SOURCE_KEYS,
+    TV_HOME_APP,
 )
 from .coordinator import SamstreamCoordinator
 from .entity import SamstreamEntity
@@ -138,7 +139,6 @@ class _Interruption:
 OWN_KEY_SECONDS = 3
 
 # The app the TV names (local control) while its Home screen is up.
-TV_HOME_APP = "com.samsung.tv.csfs"
 
 FEATURES = (
     MediaPlayerEntityFeature.TURN_ON
@@ -229,8 +229,11 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         if not data.is_on:
             return MediaPlayerState.OFF
         # Our own camera or message runs the decoder too: a doorbell must not
-        # read as a film starting.
-        if self._interruption is not None or data.app_id == SAMSTREAM_APP_ID:
+        # read as a film starting. Nor do the previews behind the Home screen.
+        if self._interruption is not None or data.app_id in (
+            SAMSTREAM_APP_ID,
+            TV_HOME_APP,
+        ):
             return MediaPlayerState.ON
         playback = data.playback.state if data.playback else None
         if playback == "playing":

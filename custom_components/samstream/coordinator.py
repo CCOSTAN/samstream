@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from aiosamstream import (
     KNOWN_APPS,
+    SAMSTREAM_APP_ID,
     AppStatus,
     DeviceInfo,
     SamstreamConnectionError,
@@ -19,7 +20,8 @@ from aiosamstream import (
 )
 from aiosamstream.ocf import CloudDevice, OcfTvState
 from homeassistant.const import CONF_HOST
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import (
@@ -28,12 +30,16 @@ from .const import (
     CONF_TV_SECRET,
     CONF_WOL_TARGET,
     DOMAIN,
+    NOTIFIER_RETRY,
+    NOTIFIER_RETRY_MAX,
     OCF_FRESH,
+    PLAYBACK_INTERVAL,
     SCAN_INTERVAL,
+    TV_HOME_APP,
 )
-from .installer import async_list_apps
+from .installer import async_list_apps, async_start_notifier
 from .logos import async_app_logos
-from .notifier import Playback, async_playback
+from .notifier import Playback, async_notifier_alive, async_playback
 
 if TYPE_CHECKING:
     from . import SamstreamConfigEntry
@@ -107,6 +113,11 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         self._apps_scanned_at: float | None = None
         # The TV's connection to HA's local OCF cloud, when local control is on.
         self.ocf_device: CloudDevice | None = None
+        self._reading_playback = False
+        # Starting a missing notifier: one try at a time, then a growing wait.
+        self._starting_notifier = False
+        self._notifier_wait = NOTIFIER_RETRY
+        self._notifier_next_try = 0.0
 
     @property
     def wol_target(self) -> str:
@@ -117,6 +128,11 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         )
 
     async def _async_update_data(self) -> SamstreamState:
+        state = await self._async_read_tv()
+        self._async_check_notifier(state)
+        return state
+
+    async def _async_read_tv(self) -> SamstreamState:
         previous = self.data
         try:
             info = await self.tv.device_info()
@@ -171,6 +187,84 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         return await async_playback(
             self.hass, self.config_entry.data[CONF_HOST], str(secret)
         )
+
+    @callback
+    def async_watch_playback(self) -> CALLBACK_TYPE:
+        """Ask for playing or paused between polls; returns how to stop."""
+        return async_track_time_interval(
+            self.hass,
+            self._async_poll_playback,
+            PLAYBACK_INTERVAL,
+            cancel_on_shutdown=True,
+        )
+
+    def _watches_playback(self) -> bool:
+        """Something that can play is in front, on a TV that can tell."""
+        data = self.data
+        return (
+            data is not None
+            and data.is_on
+            and data.playback is not None
+            and data.app_id not in (SAMSTREAM_APP_ID, TV_HOME_APP)
+        )
+
+    async def _async_poll_playback(self, _now: object) -> None:
+        if self._reading_playback or self.installing or not self._watches_playback():
+            return
+        self._reading_playback = True
+        try:
+            playback = await self.async_current_playback()
+        finally:
+            self._reading_playback = False
+        # One missed answer changes nothing: the next poll drops a gone notifier.
+        if playback is None or not self._watches_playback():
+            return
+        last = self.data.playback
+        if last and (last.line, last.state) == (playback.line, playback.state):
+            return
+        # Not `async_set_updated_data`, for the reason in `async_ocf_updated`.
+        self.data = replace(self.data, playback=playback)
+        self.async_update_listeners()
+
+    @callback
+    def _async_check_notifier(self, state: SamstreamState) -> None:
+        """Start the notifier on a TV that is on without it.
+
+        Standby and app updates stop it, and nothing on the TV starts it again
+        until Samstream opens; playing or paused would stay unknown till then.
+        """
+        if not state.is_on or state.playback is not None:
+            self._async_reset_notifier_retry()
+            return
+        if (
+            self._starting_notifier
+            or self.installing
+            or time.monotonic() < self._notifier_next_try
+            or not self.config_entry.data.get(CONF_TV_SECRET)
+        ):
+            return
+        self._starting_notifier = True
+        self.config_entry.async_create_background_task(
+            self.hass, self._async_start_missing_notifier(), f"{DOMAIN}_notifier"
+        )
+
+    @callback
+    def _async_reset_notifier_retry(self) -> None:
+        self._notifier_wait = NOTIFIER_RETRY
+        self._notifier_next_try = 0.0
+
+    async def _async_start_missing_notifier(self) -> None:
+        entry = self.config_entry
+        try:
+            # A running one that cannot tell (an unknown TV model) is left alone.
+            if not await async_notifier_alive(self.hass, entry.data[CONF_HOST]):
+                await async_start_notifier(self.hass, entry)
+        finally:
+            self._notifier_next_try = (
+                time.monotonic() + self._notifier_wait.total_seconds()
+            )
+            self._notifier_wait = min(self._notifier_wait * 2, NOTIFIER_RETRY_MAX)
+            self._starting_notifier = False
 
     def ocf_state(self) -> OcfTvState | None:
         """Return the TV's local-control state if it reported within OCF_FRESH."""
@@ -306,4 +400,6 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
     async def async_rescan_apps(self) -> None:
         """Scan apps on the next refresh (e.g. right after installing one)."""
         self._apps_scanned_at = None
+        # An install stops the notifier: start it without waiting out a retry.
+        self._async_reset_notifier_retry()
         await self.async_refresh()

@@ -1,13 +1,16 @@
 """Playing or paused, as the notifier reads it from the video decoder."""
 
 from dataclasses import replace
+from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from aiosamstream import SAMSTREAM_APP_ID
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
-from custom_components.samstream.const import CONF_TV_SECRET, DOMAIN
+from custom_components.samstream.const import CONF_TV_SECRET, DOMAIN, TV_HOME_APP
 from custom_components.samstream.notifier import Playback
 
 from .conftest import YOUTUBE
@@ -143,4 +146,107 @@ async def test_samstream_in_front_is_not_playing(
     coordinator.async_set_updated_data(
         replace(coordinator.data, app_id=SAMSTREAM_APP_ID)
     )
+    assert hass.states.get(TV).state == "on"
+
+
+async def tick(hass: HomeAssistant, seconds: float = 1.1) -> None:
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=seconds))
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+def put_in_front(hass: HomeAssistant, app_id: str) -> None:
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
+    coordinator.async_set_updated_data(replace(coordinator.data, app_id=app_id))
+
+
+async def test_a_pause_shows_between_polls(
+    hass: HomeAssistant, mock_tv: MagicMock, playback: AsyncMock
+) -> None:
+    playback.return_value = reading("playing")
+    await refresh(hass)
+    mock_tv.device_info.reset_mock()
+    playback.return_value = reading("paused")
+    await tick(hass)
+    assert hass.states.get(TV).state == "paused"
+    # Only the notifier was asked: the TV poll has not run.
+    mock_tv.device_info.assert_not_awaited()
+
+
+async def test_one_missed_answer_keeps_the_state(
+    hass: HomeAssistant, playback: AsyncMock
+) -> None:
+    playback.return_value = reading("playing")
+    await refresh(hass)
+    playback.return_value = None
+    await tick(hass)
+    assert hass.states.get(TV).state == "playing"
+
+
+@pytest.mark.parametrize("app_id", [TV_HOME_APP, SAMSTREAM_APP_ID])
+async def test_not_asked_where_nothing_plays(
+    hass: HomeAssistant, playback: AsyncMock, app_id: str
+) -> None:
+    playback.return_value = reading("playing")
+    await refresh(hass)
+    put_in_front(hass, app_id)
+    playback.reset_mock()
+    await tick(hass)
+    playback.assert_not_awaited()
+    assert hass.states.get(TV).state == "on"
+
+
+async def test_not_asked_between_polls_without_an_answer(
+    hass: HomeAssistant, playback: AsyncMock
+) -> None:
+    await refresh(hass)
+    playback.reset_mock()
+    await tick(hass)
+    playback.assert_not_awaited()
+
+
+async def test_a_missing_notifier_is_started_with_growing_waits(
+    hass: HomeAssistant, no_notifier: dict[str, AsyncMock]
+) -> None:
+    await refresh(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert no_notifier["start"].await_count == 1
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
+    await coordinator.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert no_notifier["start"].await_count == 1  # waiting before the next try
+    coordinator._notifier_next_try = 0.0  # noqa: SLF001
+    await coordinator.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert no_notifier["start"].await_count == 2
+    assert coordinator._notifier_wait == timedelta(seconds=120)  # noqa: SLF001
+    await coordinator.async_rescan_apps()  # after an install: no waiting
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert no_notifier["start"].await_count == 3
+
+
+async def test_a_running_notifier_is_left_alone(
+    hass: HomeAssistant, no_notifier: dict[str, AsyncMock]
+) -> None:
+    no_notifier["alive"].return_value = True
+    await refresh(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    no_notifier["alive"].assert_awaited()
+    no_notifier["start"].assert_not_awaited()
+
+
+async def test_no_start_while_the_tv_tells(
+    hass: HomeAssistant,
+    playback: AsyncMock,
+    no_notifier: dict[str, AsyncMock],
+) -> None:
+    playback.return_value = reading("playing")
+    await refresh(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    no_notifier["start"].assert_not_awaited()
+
+
+async def test_home_is_not_playing(hass: HomeAssistant, playback: AsyncMock) -> None:
+    playback.return_value = reading("playing")
+    await refresh(hass)
+    put_in_front(hass, TV_HOME_APP)
     assert hass.states.get(TV).state == "on"

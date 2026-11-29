@@ -15,8 +15,12 @@ namespace Notifier
     // after install) marks the one this TV has. With neither, the state stays
     // unknown and nothing else runs.
     //   sdp_dv   (QE55Q64D): playing ~50/s, paused ~24/s, no video 0
-    //   sdp_ovde (QN800C):   playing ~131/s, paused 0, no video 0. Paused is
-    //                        told from no video by sdp_dp_sysi (~84/s vs 0).
+    //   sdp_ovde (QN800C):   playing ~55-131/s by frame rate, paused 0, no
+    //                        video 0. Paused is told from no video by
+    //                        sdp_dp_sysi (~40-84/s paused, 0 with no video).
+    //   sdp_mfc  (QN800C):   a second decoder, ~75/s on Samsung TV Plus, which
+    //                        leaves sdp_ovde at 0. Counted with sdp_ovde, or
+    //                        live TV would read as paused.
     internal sealed class Playback
     {
         private const string Tag = "SAMSTREAM_NOTI";
@@ -27,11 +31,12 @@ namespace Notifier
         private const long DvPlaying = 38;
         private const long DvPaused = 14;
         private const long OvdePlaying = 10;
-        private const long SysiPaused = 40;
+        private const long SysiPaused = 20;
 
         // In order of preference.
         private static readonly string[] Lines = { "sdp_dv", "sdp_ovde" };
         private const string Display = "sdp_dp_sysi";
+        private const string SecondDecoder = "sdp_mfc";
 
         private readonly object _lock = new object();
         private string _line = string.Empty;
@@ -114,8 +119,16 @@ namespace Notifier
         }
 
         private static (long decoder, long display, long at) Sample(
-            string[] text, string line, long at) =>
-            (Count(text, line), Count(text, Display), at);
+            string[] text, string line, long at)
+        {
+            long decoder = Count(text, line);
+            // A TV without the second decoder counts -1: nothing to add.
+            if (line == "sdp_ovde")
+            {
+                decoder += Math.Max(Count(text, SecondDecoder), 0);
+            }
+            return (decoder, Count(text, Display), at);
+        }
 
         private static string Classify(string line, long rate, long display)
         {
