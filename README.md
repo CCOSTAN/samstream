@@ -611,8 +611,9 @@ Samsung's TVs set some hard limits. Samstream works around what it can; these re
   fields; apps with their own on-screen keyboard (YouTube) ignore it.
 - **The pointer needs an app that shows one** (the web browser). Elsewhere a click opens the
   TV's own pointer panel.
-- **Camera audio is not played.** Streams are video only (H.264, or H.265 where the TV
-  supports it); MJPEG cameras are not supported.
+- **Camera sound plays full screen only**, sent to the TV as AAC; a corner camera is silent.
+  Switch it off under **Configure → Cameras → Camera sound**. Video is H.264, or H.265
+  where the TV supports it; MJPEG cameras are not supported.
 - **Local control depends on the TV's SmartThings service**, which some very old models lack
   or disable; those TVs work with everything except the local-control entities and the
   push-based updates.
@@ -714,6 +715,8 @@ It builds on the work of others:
 
 - [ssander96](https://github.com/ssander96) asked for the corner camera
   ([#4](https://github.com/Mrslimon/samstream/issues/4)) and pointed to Tizen Notifier.
+- [Apertur3](https://github.com/Apertur3) fixed app launches on TVs whose reply could not be
+  read ([#8](https://github.com/Mrslimon/samstream/pull/8)).
 - [Blacksuite](https://github.com/Blacksuite) discovered that the video decoder's interrupt rate
   shows playing or paused, measured it, and contributed the probe
   ([#3](https://github.com/Mrslimon/samstream/pull/3)) that playback state is built on.

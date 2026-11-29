@@ -2,6 +2,26 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.0b3 (2026-11-29)
+
+A third beta: camera sound and a faster start. Coming from 0.3.1, read the automation note under
+0.4.0b2 first.
+
+- **New:** a camera opened full screen plays its sound, where the camera has any. Switch it off
+  under Configure → Cameras → Camera sound. A corner camera stays silent. If a TV or camera
+  cannot play the sound, the picture opens without it. Not yet heard on a real TV.
+- **Faster picture:** on two test cameras Home Assistant now has the first frame in about 1.3
+  seconds with sound (about 2.7 on the first opening after a restart if the video must be
+  converted), where it took up to 6. The corner camera starts sooner too.
+- **Faster:** opening a camera asks the TV what is on screen once instead of twice, no longer
+  waits for a status refresh after waking the TV, and goes full screen after at most 6 seconds
+  of waiting for a corner-camera helper that does not start.
+- **Fixed:** some 2021 TVs started the app but the action failed, because the TV's reply could
+  not be read. Thanks [@Apertur3](https://github.com/Apertur3) for the fix
+  ([#8](https://github.com/Mrslimon/samstream/pull/8)).
+
+**After updating, restart Home Assistant.** The TV app must update too (0.16.0).
+
 ## 0.4.0b2 (2026-11-29)
 
 A second beta, fixing what testing 0.4.0b1 on a QN800C showed.

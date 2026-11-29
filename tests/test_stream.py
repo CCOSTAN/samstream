@@ -21,6 +21,7 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.samstream.const import CONF_TV_SECRET, DOMAIN
 from custom_components.samstream.stream_relay import (
+    _NO_SOUND,
     _allowed,
     async_publish_stream,
     mse_codec,
@@ -48,6 +49,16 @@ FTYP = box(b"ftyp", b"isom")
 MOOV = box(b"moov", box(b"avcC", bytes([1, 0x64, 0x00, 0x29, 0xFF])))
 UNSAFE_MOOV = box(b"moov", box(b"avcC", bytes([1, 0x64, 0x00, 0x32, 0xFF])))
 MOOF, MDAT = box(b"moof", b"m" * 4), box(b"mdat", b"frame")
+SOUND_MOOV = box(
+    b"moov", box(b"avcC", bytes([1, 0x64, 0x00, 0x29, 0xFF])) + box(b"mp4a")
+)
+# What a TV that can play sound offers.
+SOUND_OFFER = json.dumps({"type": "mse", "value": "avc1.640029,mp4a.40.2"})
+
+
+def moof(track: int) -> bytes:
+    """A fragment header with samples for one track (1 picture, 2 sound)."""
+    return box(b"moof", box(b"tfhd", bytes(4) + track.to_bytes(4, "big")))
 
 
 SUBPROCESS = "custom_components.samstream.stream_relay.asyncio.create_subprocess_exec"
@@ -99,6 +110,11 @@ async def server_closed(sockets: list[web.WebSocketResponse]) -> None:
         while not sockets or not all(s.closed for s in sockets):  # noqa: ASYNC110
             await asyncio.sleep(0.01)
         await asyncio.sleep(0)
+
+
+@pytest.fixture(autouse=True)
+def forget_silent_sources() -> None:
+    _NO_SOUND.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -312,6 +328,90 @@ async def test_relay_transcodes_a_codec_the_tv_cannot_play(
     assert "copy" not in calls[1]
     assert "libx264" in calls[1]
     assert killed[0].is_set()  # the first (unsafe-codec) process was killed
+
+
+async def test_relay_plays_sound_as_aac(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+    hass_client_no_auth: ClientSessionGenerator,
+) -> None:
+    client, path = await open_relay(hass, mock_tv, hass_client_no_auth)
+    first = moof(1) + MDAT + moof(2) + MDAT
+    ffmpeg = FakeFfmpeg(FTYP + SOUND_MOOV + first)
+
+    with patch(SUBPROCESS, ffmpeg):
+        async with client.ws_connect(path) as socket:
+            await socket.send_str(SOUND_OFFER)
+            hello = await socket.receive_json(timeout=5)
+            init = await socket.receive_bytes(timeout=5)
+        await asyncio.wait_for(ffmpeg.killed.wait(), 5)
+
+    assert hello["value"] == 'video/mp4; codecs="avc1.640029,mp4a.40.2"'
+    # The fragments read while waiting for both tracks are not lost.
+    assert init == FTYP + SOUND_MOOV + first
+    assert "0:a:0?" in ffmpeg.args
+    assert "aac" in ffmpeg.args
+    assert "asetpts=PTS-STARTPTS" in ffmpeg.args
+
+
+async def test_relay_leaves_sound_out_when_switched_off(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+    hass_client_no_auth: ClientSessionGenerator,
+) -> None:
+    hass.config_entries.async_update_entry(setup_entry, options={"camera_sound": False})
+    await hass.async_block_till_done()
+    client, path = await open_relay(hass, mock_tv, hass_client_no_auth)
+    ffmpeg = FakeFfmpeg(FTYP + MOOV + MOOF + MDAT)
+
+    with patch(SUBPROCESS, ffmpeg):
+        async with client.ws_connect(path) as socket:
+            await socket.send_str(SOUND_OFFER)
+            await socket.receive_json(timeout=5)
+        await asyncio.wait_for(ffmpeg.killed.wait(), 5)
+
+    assert "0:a:0?" not in ffmpeg.args
+
+
+async def test_relay_drops_sound_that_never_starts(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    mock_tv: MagicMock,
+    hass_client_no_auth: ClientSessionGenerator,
+) -> None:
+    client, path = await open_relay(hass, mock_tv, hass_client_no_auth)
+    with_sound = FakeFfmpeg(FTYP + SOUND_MOOV + moof(1) + MDAT)
+    silent = FakeFfmpeg(FTYP + MOOV + MOOF + MDAT)
+    processes = [with_sound, silent]
+
+    async def fake_exec(*args: str, **kwargs: Any) -> Any:
+        return await processes.pop(0)(*args, **kwargs)
+
+    with (
+        patch(SUBPROCESS, fake_exec),
+        patch("custom_components.samstream.stream_relay._AUDIO_START_TIMEOUT", 0.1),
+    ):
+        async with client.ws_connect(path) as socket:
+            await socket.send_str(SOUND_OFFER)
+            hello = await socket.receive_json(timeout=5)
+            init = await socket.receive_bytes(timeout=5)
+        await asyncio.wait_for(silent.killed.wait(), 5)
+
+    assert hello["value"] == 'video/mp4; codecs="avc1.640029"'
+    assert init == FTYP + MOOV
+    assert with_sound.killed.is_set()
+    assert "0:a:0?" not in silent.args
+
+    # The next opening does not wait for the sound again.
+    again = FakeFfmpeg(FTYP + MOOV + MOOF + MDAT)
+    with patch(SUBPROCESS, again):
+        async with client.ws_connect(path) as socket:
+            await socket.send_str(SOUND_OFFER)
+            await socket.receive_json(timeout=5)
+        await asyncio.wait_for(again.killed.wait(), 5)
+    assert "0:a:0?" not in again.args
 
 
 @pytest.mark.usefixtures("server_sockets")

@@ -15,6 +15,8 @@ CONF_EXTRA_APPS: Final = "extra_apps"
 # Fixed, ordered list of camera entity ids the TV app can flip between (Left/
 # Right) without an automation having played one first.
 CONF_CAMERAS: Final = "cameras"
+# Play a camera's sound on the TV (full screen only); on unless switched off.
+CONF_CAMERA_SOUND: Final = "camera_sound"
 MAX_CONFIGURED_CAMERAS: Final = 9  # the TV app's digit keys 1-9
 CONF_LANGUAGE: Final = "language"
 CONF_THEME: Final = "theme"

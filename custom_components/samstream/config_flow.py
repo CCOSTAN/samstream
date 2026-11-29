@@ -79,6 +79,7 @@ from .app_signing import SigningSetup, async_load_signing
 from .const import (
     CONF_AUTHOR_P12,
     CONF_AUTO_UPDATE,
+    CONF_CAMERA_SOUND,
     CONF_CAMERAS,
     CONF_CORNER,
     CONF_CORNER_SECONDS,
@@ -875,6 +876,8 @@ class SamstreamOptionsFlow(_LocalControlSteps, OptionsFlow):
                 else vol.Optional(f"camera_{i}")
             )
             schema[field] = EntitySelector(EntitySelectorConfig(domain="camera"))
+        sound = options.get(CONF_CAMERA_SOUND, True)
+        schema[vol.Required(CONF_CAMERA_SOUND, default=sound)] = bool
         schema[vol.Required(CONF_CORNER, default=options.get(CONF_CORNER, True))] = bool
         for key, choices, fallback in (
             (CONF_TV_CORNER, CORNERS, DEFAULT_TV_CORNER),

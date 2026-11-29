@@ -132,6 +132,7 @@
           "camera_7": "Camera 7",
           "camera_8": "Camera 8",
           "camera_9": "Camera 9",
+          "camera_sound": "Camera sound",
           "corner_view": "Show cameras in a corner",
           "tv_corner": "Corner",
           "corner_size": "Corner camera size",
@@ -140,6 +141,7 @@
           "corner_seconds": "Corner camera stays for"
         },
         "data_description": {
+          "camera_sound": "Play the camera's sound when it opens full screen. A corner camera has no sound.",
           "corner_view": "With something playing, the camera appears in a corner over it and nothing pauses. With the TV off it opens full screen, and so does Home when local control can tell it apart. Turn off to always open full screen. An action can override this.",
           "tv_corner": "Where the corner camera appears.",
           "text_position": "Where the message sits over the camera. The corner camera has it at the top or the bottom (Middle counts as bottom there).",

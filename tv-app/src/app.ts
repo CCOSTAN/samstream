@@ -423,7 +423,7 @@ export class App {
     );
     this.showMessage();
     this.showHud(stream.label ?? "");
-    player.play(stream.url, stream.lowLatency === true, stream.audio === true);
+    player.play(stream.url, stream.lowLatency === true, stream.audio !== false);
   }
 
   private showHome(): void {

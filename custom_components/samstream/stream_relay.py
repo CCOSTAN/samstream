@@ -2,9 +2,9 @@
 
 ffmpeg opens the camera's own stream source directly (one process per
 viewer - a TV does not share HA's single go2rtc connection the way its other
-consumers do) and remuxes it to fragmented MP4 (`-c copy`, no transcoding
-unless the codec needs it), which this view sends as WebSocket MSE on HA's
-own port:
+consumers do) and remuxes it to fragmented MP4 (video is copied, no
+transcoding unless the codec needs it; sound is encoded to AAC), which this
+view sends as WebSocket MSE on HA's own port:
 
     ws://<ha>:8123/api/samstream/tv/{secret}/stream/{name}
 
@@ -42,7 +42,7 @@ from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.storage import Store
 
-from .const import CONF_TV_SECRET, DOMAIN
+from .const import CONF_CAMERA_SOUND, CONF_TV_SECRET, DOMAIN
 
 if TYPE_CHECKING:
     from . import SamstreamConfigEntry
@@ -74,6 +74,15 @@ _CREDENTIALS_IN_URL = re.compile(r"//[^/@]*@")
 # safe level instead, rather than asking every camera to be reconfigured.
 _TV_SAFE_AVC_CODECS = frozenset({"avc1.640029", "avc1.64002A", "avc1.640033"})
 _TRANSCODE_LEVEL = "4.1"  # matches avc1.640029 above
+# AAC-LC: the one sound codec the TV is sent. Cameras mostly speak G.711.
+_AAC_CODEC = "mp4a.40.2"
+# A camera can announce a sound track and never send it, or send one ffmpeg
+# cannot put next to the picture: if both have not started after this long (real
+# cameras take about 1.5 s), the stream is opened without sound.
+_AUDIO_START_TIMEOUT = 6.0
+# Then it opens without sound straight away for this long, so only one opening
+# waits; after that sound is tried again (the camera may have been busy).
+_NO_SOUND_SECONDS = 3600.0
 
 
 def _redact(source: str) -> str:
@@ -189,8 +198,11 @@ class SamstreamStreamView(HomeAssistantView):
         socket = web.WebSocketResponse(heartbeat=30)
         await socket.prepare(request)
         try:
-            if await _wait_for_request(socket):
-                await _serve(socket, source)
+            offered = await _wait_for_request(socket)
+            if offered is not None:
+                # An app that cannot play AAC (or predates sound) gets video only.
+                audio = _AAC_CODEC in offered and _sound_wanted(hass, secret)
+                await _serve(socket, source, audio=audio)
         finally:
             await socket.close()
             _drop_heartbeat(socket)
@@ -221,17 +233,27 @@ def _allowed(hass: HomeAssistant, name: str, secret: str) -> bool:
     return False
 
 
-async def _wait_for_request(socket: web.WebSocketResponse) -> bool:
-    """Wait for the app's `{"type": "mse", ...}` request."""
-    try:
-        message = await socket.receive(timeout=_REQUEST_TIMEOUT)
-    except TimeoutError:
-        return False
-    if message.type is not aiohttp.WSMsgType.TEXT:
-        return False
-    with contextlib.suppress(ValueError):
-        return bool(json.loads(message.data).get("type") == "mse")
+def _sound_wanted(hass: HomeAssistant, secret: str) -> bool:
+    """Tell whether the TV owning `secret` has camera sound switched on."""
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        known = entry.data.get(CONF_TV_SECRET)
+        if known and secrets.compare_digest(str(known), secret):
+            return bool(entry.options.get(CONF_CAMERA_SOUND, True))
     return False
+
+
+async def _wait_for_request(socket: web.WebSocketResponse) -> str | None:
+    """Wait for the app's `{"type": "mse", "value": <codecs>}` request.
+
+    Returns the codecs it offers ("" when it names none), None for no request.
+    """
+    with contextlib.suppress(TimeoutError, ValueError, AttributeError):
+        message = await socket.receive(timeout=_REQUEST_TIMEOUT)
+        if message.type is aiohttp.WSMsgType.TEXT:
+            request = json.loads(message.data)
+            if request.get("type") == "mse":
+                return str(request.get("value", ""))
+    return None
 
 
 class SamstreamMjpegView(HomeAssistantView):
@@ -308,8 +330,6 @@ def mjpeg_args(source: str, size: tuple[int, int]) -> list[str]:
         "-hide_banner",
         "-loglevel",
         "error",
-        "-fflags",
-        "nobuffer",
         "-probesize",
         "500000",
         "-analyzeduration",
@@ -329,15 +349,42 @@ def mjpeg_args(source: str, size: tuple[int, int]) -> list[str]:
     ]
 
 
-def ffmpeg_args(source: str) -> list[str]:
-    """Remux the video track to fragmented MP4 on stdout, in small fragments."""
+# No "-fflags nobuffer" in any of these: it makes ffmpeg drop what it read while
+# probing, key frame included, so the first picture waited for the next one (up
+# to 4 s more on a camera with long key frame intervals).
+
+
+# With sound, both tracks start from zero: some cameras (EZVIZ) stamp picture and
+# sound with unrelated clocks, which puts them hours apart or crashes the muxer.
+_COPY_FROM_ZERO = ["-bsf:v", "setts=pts=PTS-STARTPTS:dts=DTS-STARTPTS"]
+_ENCODE_FROM_ZERO = ["-vf", "setpts=PTS-STARTPTS"]
+
+
+def _sound_args(*, audio: bool) -> list[str]:
+    """Add the first sound track, if the source has one, as AAC."""
+    if not audio:
+        return []
+    return [
+        "-map",
+        "0:a:0?",  # "?": a camera without sound is not an error
+        "-c:a",
+        "aac",
+        "-ar",
+        "48000",
+        "-b:a",
+        "96k",
+        "-af",
+        "asetpts=PTS-STARTPTS",
+    ]
+
+
+def ffmpeg_args(source: str, *, audio: bool = False) -> list[str]:
+    """Remux to fragmented MP4 on stdout, in small fragments (video copied)."""
     return [
         _FFMPEG,
         "-hide_banner",
         "-loglevel",
         "error",
-        "-fflags",
-        "nobuffer",
         "-probesize",
         "500000",
         "-analyzeduration",
@@ -350,6 +397,8 @@ def ffmpeg_args(source: str) -> list[str]:
         "0:v:0",
         "-c",
         "copy",
+        *(_COPY_FROM_ZERO if audio else []),
+        *_sound_args(audio=audio),
         "-f",
         "mp4",
         "-movflags",
@@ -360,7 +409,7 @@ def ffmpeg_args(source: str) -> list[str]:
     ]
 
 
-def transcode_args(source: str) -> list[str]:
+def transcode_args(source: str, *, audio: bool = False) -> list[str]:
     """Re-encode the video track to a level the TV's MSE client accepts.
 
     Used only once a copy's codec turns out not to be in `_TV_SAFE_AVC_CODECS`
@@ -371,8 +420,6 @@ def transcode_args(source: str) -> list[str]:
         "-hide_banner",
         "-loglevel",
         "error",
-        "-fflags",
-        "nobuffer",
         "-probesize",
         "500000",
         "-analyzeduration",
@@ -393,6 +440,8 @@ def transcode_args(source: str) -> list[str]:
         "ultrafast",  # first picture in ~2.4 s instead of ~5.5 s (veryfast)
         "-tune",
         "zerolatency",
+        *(_ENCODE_FROM_ZERO if audio else []),
+        *_sound_args(audio=audio),
         "-f",
         "mp4",
         "-movflags",
@@ -421,22 +470,36 @@ async def _kill(process: asyncio.subprocess.Process) -> None:
 # Sources already found not TV-safe: go straight to the transcode next time
 # instead of opening the stream twice (saves ~1.3 s of the door-camera start).
 _NEEDS_TRANSCODE: set[str] = set()
+# Sources whose sound did not start: when to try it again (loop time).
+_NO_SOUND: dict[str, float] = {}
 
 
-async def _serve(socket: web.WebSocketResponse, source: str) -> None:
-    process = await _start_ffmpeg(
-        transcode_args(source) if source in _NEEDS_TRANSCODE else ffmpeg_args(source)
-    )
-    stdout = process.stdout
-    if stdout is None:  # pragma: no cover - PIPE always gives a reader
-        return
+async def _open_stream(
+    source: str, *, audio: bool
+) -> tuple[asyncio.subprocess.Process, bytes, str]:
+    """Start ffmpeg and read up to the init segment; the process dies on failure."""
+    args = transcode_args if source in _NEEDS_TRANSCODE else ffmpeg_args
+    process = await _start_ffmpeg(args(source, audio=audio))
+    started = False
     try:
-        init, codec = await _read_init(stdout)
-    except (ValueError, EOFError, ConnectionError) as err:
-        await socket.send_str(json.dumps({"type": "error", "value": str(err)}))
-        await _kill(process)
-        return
-    if codec not in _TV_SAFE_AVC_CODECS and codec != _HEVC_CODEC:
+        if process.stdout is None:  # pragma: no cover - PIPE always gives a reader
+            msg = "ffmpeg has no output"
+            raise ValueError(msg)
+        init, codec = await _read_init(process.stdout)
+        started = True
+    finally:
+        if not started:
+            await _kill(process)
+    return process, init, codec
+
+
+async def _open_playable(
+    source: str, *, audio: bool
+) -> tuple[asyncio.subprocess.Process, bytes, str]:
+    """Open a stream the TV can decode, transcoding the video if it must be."""
+    transcoding = source in _NEEDS_TRANSCODE
+    process, init, codec = await _open_stream(source, audio=audio)
+    if not transcoding and codec not in _TV_SAFE_AVC_CODECS and codec != _HEVC_CODEC:
         _LOGGER.debug(
             "TV stream from %s: %s not TV-safe, transcoding instead of copying",
             _redact(source),
@@ -444,16 +507,80 @@ async def _serve(socket: web.WebSocketResponse, source: str) -> None:
         )
         await _kill(process)
         _NEEDS_TRANSCODE.add(source)
-        process = await _start_ffmpeg(transcode_args(source))
-        stdout = process.stdout
-        if stdout is None:  # pragma: no cover - PIPE always gives a reader
-            return
+        process, init, codec = await _open_stream(source, audio=audio)
+    return process, init, codec
+
+
+def _fragment_tracks(moof: bytes) -> set[int]:
+    """Track ids that have samples in a `moof` box (from its `tfhd` boxes)."""
+    tracks: set[int] = set()
+    at = moof.find(b"tfhd")
+    while at >= 0:
+        tracks.add(int.from_bytes(moof[at + 8 : at + 12], "big"))
+        at = moof.find(b"tfhd", at + 4)
+    return tracks
+
+
+async def _read_until_both(reader: asyncio.StreamReader) -> bytes:
+    """Read whole fragments until picture (track 1) and sound (2) have both come."""
+    head, seen = b"", set()
+    while True:
+        kind, box = await _read_box(reader)
+        head += box
+        if kind == b"moof":
+            seen |= _fragment_tracks(box)
+        elif kind == b"mdat" and seen >= {1, 2}:
+            return head
+
+
+async def _open_with_sound(
+    source: str,
+) -> tuple[asyncio.subprocess.Process, bytes, str]:
+    """Open with sound, and see both tracks arrive before the TV is told so.
+
+    The returned init segment includes the first fragments already read.
+    """
+    async with asyncio.timeout(_AUDIO_START_TIMEOUT):  # one limit for it all
+        process, init, codec = await _open_playable(source, audio=True)
+        if b"mp4a" not in init or process.stdout is None:
+            return process, init, codec  # This camera has no sound track.
+        started = False
         try:
-            init, codec = await _read_init(stdout)
-        except (ValueError, EOFError, ConnectionError) as err:
-            await socket.send_str(json.dumps({"type": "error", "value": str(err)}))
-            await _kill(process)
-            return
+            init += await _read_until_both(process.stdout)
+            started = True
+        finally:
+            if not started:
+                await _kill(process)
+    return process, init, codec
+
+
+async def _serve(
+    socket: web.WebSocketResponse, source: str, *, audio: bool = False
+) -> None:
+    try:
+        opened, failed = None, False
+        now = asyncio.get_running_loop().time()
+        if audio and now >= _NO_SOUND.get(source, 0.0):
+            try:
+                opened = await _open_with_sound(source)
+            except (ValueError, EOFError, ConnectionError, TimeoutError) as err:
+                failed = True
+                _LOGGER.debug(
+                    "TV stream from %s did not start with sound (%s), trying without",
+                    _redact(source),
+                    type(err).__name__,
+                )
+        process, init, codec = opened or await _open_playable(source, audio=False)
+        if failed:  # The picture alone works: the sound was the problem.
+            _NO_SOUND[source] = now + _NO_SOUND_SECONDS
+    except (ValueError, EOFError, ConnectionError) as err:
+        await socket.send_str(json.dumps({"type": "error", "value": str(err)}))
+        return
+    stdout = process.stdout
+    if stdout is None:  # pragma: no cover - checked by _open_stream
+        return
+    if b"mp4a" in init:
+        codec = f"{codec},{_AAC_CODEC}"
     await socket.send_str(
         json.dumps({"type": "mse", "value": f'video/mp4; codecs="{codec}"'})
     )

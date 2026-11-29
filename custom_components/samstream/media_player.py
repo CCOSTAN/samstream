@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
@@ -109,6 +109,7 @@ RESUME_DELAY_SECONDS = 3
 INPUT_DELAY_SECONDS = 2
 # Starting the notifier over sdb: this many health checks, half a second apart.
 NOTIFIER_START_CHECKS = 10
+NOTIFIER_START_SECONDS = 6
 # `duration` counts from the first frame; if the app never reports one (a
 # stream error, an old app), the return still comes this much later.
 FIRST_FRAME_WAIT_SECONDS = 30
@@ -118,6 +119,21 @@ RECONNECT_WAIT_SECONDS = 30
 APPS_FOLDER = "samstream://apps"
 ART_FOLDER = "samstream://art"
 ART_TYPE = "samstream_art"  # play_media type: show a Frame artwork by content id
+
+
+def _once(
+    fetch: Callable[[], Coroutine[Any, Any, str | None]],
+) -> Callable[[], Awaitable[str | None]]:
+    """Run `fetch` on the first call only; later calls get the same answer."""
+    task: asyncio.Task[str | None] | None = None
+
+    async def get() -> str | None:
+        nonlocal task
+        if task is None:
+            task = asyncio.ensure_future(fetch())
+        return await task
+
+    return get
 
 
 @dataclass
@@ -679,7 +695,10 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             "text_position": options.get(CONF_TEXT_POSITION, DEFAULT_TEXT_POSITION),
             "text_size": options.get(CONF_TEXT_SIZE, DEFAULT_TEXT_SIZE),
         }
-        if corner and await self._async_something_playing():
+        # The corner decision and the takeover both need the app in front: ask
+        # the TV once (on Home that is a request per installed app).
+        front = _once(self.coordinator.async_current_app)
+        if corner and await self._async_something_playing(front):
             size = corner_size or options.get(CONF_CORNER_SIZE, DEFAULT_CORNER_SIZE)
             seconds = duration or options.get(
                 CONF_CORNER_SECONDS, DEFAULT_CORNER_SECONDS
@@ -706,9 +725,12 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             duration=duration,
             return_to_previous=return_to_previous,
             stream_url=stream_url,
+            front=front,
         )
 
-    async def _async_something_playing(self) -> bool:
+    async def _async_something_playing(
+        self, front: Callable[[], Awaitable[str | None]]
+    ) -> bool:
         """Tell whether the TV shows something a camera should not replace.
 
         An app (playing or paused: the TV does not say), Live TV or an HDMI
@@ -730,7 +752,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         ):
             return True
         try:
-            app = await self.coordinator.async_current_app()
+            app = await front()
         except SamstreamError:
             return True  # Unknown: do not take the screen over.
         if app is None:
@@ -743,16 +765,18 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         host = entry.data[CONF_HOST]
         secret = ensure_tv_secret(self.hass, entry)
         shown = await async_show_camera(self.hass, host, secret, view)
-        if (
-            not shown
-            and not await async_notifier_alive(self.hass, host)
-            and await async_start_notifier(self.hass, entry)
-        ):
-            for _ in range(NOTIFIER_START_CHECKS):
-                await asyncio.sleep(0.5)
-                if await async_notifier_alive(self.hass, host):
-                    shown = await async_show_camera(self.hass, host, secret, view)
-                    break
+        if not shown and not await async_notifier_alive(self.hass, host):
+            # A notifier that does not come up soon must not hold the camera back.
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(NOTIFIER_START_SECONDS):
+                    if await async_start_notifier(self.hass, entry):
+                        for _ in range(NOTIFIER_START_CHECKS):
+                            await asyncio.sleep(0.5)
+                            if await async_notifier_alive(self.hass, host):
+                                shown = await async_show_camera(
+                                    self.hass, host, secret, view
+                                )
+                                break
         if not shown:
             _LOGGER.warning(
                 "No corner camera on %s, showing it full screen. Update the "
@@ -832,6 +856,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         duration: float | None,
         return_to_previous: bool,
         stream_url: str | None = None,
+        front: Callable[[], Awaitable[str | None]] | None = None,
     ) -> None:
         """Queue `command`, open Samstream over what is on screen, plan the return.
 
@@ -847,7 +872,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         seq = set_command(self.hass, entry, command)
         if self._interruption is None:
             self._interruption = await self._async_remember_screen(
-                pause=return_to_previous
+                pause=return_to_previous, front=front
             )
         else:
             self._interruption.return_to_previous = return_to_previous
@@ -855,9 +880,12 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             if not self.coordinator.data.is_on:
                 await self.async_turn_on()
                 await self._async_wait_until_on()
-                # Show it as on now, not at the next poll.
+                await self._async_launch(SAMSTREAM_APP_ID)
+                # Show it as on now, not at the next poll (after the launch,
+                # which must not wait for a whole poll).
                 await self.coordinator.async_request_refresh()
-            await self._async_launch(SAMSTREAM_APP_ID)
+            else:
+                await self._async_launch(SAMSTREAM_APP_ID)
         except HomeAssistantError:
             self._interruption = None
             raise
@@ -976,7 +1004,12 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             return None
         return ocf
 
-    async def _async_remember_screen(self, *, pause: bool) -> _Interruption:
+    async def _async_remember_screen(
+        self,
+        *,
+        pause: bool,
+        front: Callable[[], Awaitable[str | None]] | None = None,
+    ) -> _Interruption:
         """Note what is on screen now and pause it (if it is an app)."""
         if not self.coordinator.data.is_on:
             return _Interruption(
@@ -992,7 +1025,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                 ocf_input=ocf.input_source,
             )
         try:
-            previous = await self.coordinator.async_current_app()
+            previous = await (front or self.coordinator.async_current_app)()
         except SamstreamError:
             previous = None
         if previous == SAMSTREAM_APP_ID:

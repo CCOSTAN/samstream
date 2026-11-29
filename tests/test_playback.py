@@ -2,11 +2,12 @@
 
 from dataclasses import replace
 from datetime import timedelta
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from aiosamstream import SAMSTREAM_APP_ID
 from homeassistant.core import HomeAssistant
+from homeassistant.core_config import async_process_ha_core_config
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
@@ -113,6 +114,35 @@ async def test_takeover_leaves_a_paused_app_alone(
     interruption = await entity._async_remember_screen(pause=True)  # noqa: SLF001
     assert [call.args[0][0] for call in mock_tv.send_keys.await_args_list] == keys
     assert interruption.resume is (state == "playing")
+
+
+async def test_play_camera_asks_the_app_in_front_once(
+    hass: HomeAssistant, mock_tv: MagicMock, playback: AsyncMock
+) -> None:
+    await refresh(hass)
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
+    hass.states.async_set("camera.door", "idle")
+    await async_process_ha_core_config(
+        hass, {"internal_url": "http://192.168.1.5:8123"}
+    )
+    with (
+        patch(
+            "custom_components.samstream.media_player.async_get_stream_source",
+            AsyncMock(return_value="rtsp://camera/1"),
+        ),
+        patch.object(
+            coordinator, "async_current_app", AsyncMock(return_value=None)
+        ) as front,
+    ):
+        await hass.services.async_call(
+            DOMAIN,
+            "play_stream",
+            {"entity_id": TV, "camera": "camera.door"},
+            blocking=True,
+        )
+    # Asked for the corner decision (no corner camera here) and for the takeover.
+    front.assert_awaited_once()
+    mock_tv.launch_app.assert_awaited_with(SAMSTREAM_APP_ID)
 
 
 async def test_second_press_does_not_wait_for_the_decoder(

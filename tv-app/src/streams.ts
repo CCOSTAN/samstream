@@ -6,7 +6,7 @@ export interface CameraStream {
   /** "avplay" (default) for HLS/HTTP URLs, "mse" for go2rtc ws://…/api/ws?src= URLs. */
   type?: "avplay" | "mse";
   lowLatency?: boolean;
-  /** MSE only: also ask go2rtc for audio (this TV cannot decode FLAC; needs AAC). */
+  /** MSE only: ask for sound too (unless false; the TV needs AAC, not FLAC). */
   audio?: boolean;
 }
 

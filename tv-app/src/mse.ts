@@ -41,6 +41,9 @@ export class MsePlayer implements StreamPlayer {
   private mime = "";
   private bytes = 0;
   private statsTimer: ReturnType<typeof setInterval> | undefined;
+  private onPlaying: (() => void) | undefined;
+  // Set while a stream with sound has not shown yet: opens it again without.
+  private withoutSound: (() => void) | undefined;
 
   constructor(
     private readonly video: HTMLVideoElement,
@@ -49,25 +52,29 @@ export class MsePlayer implements StreamPlayer {
     video.addEventListener("error", () => {
       const error = video.error;
       if (this.socket && error) {
-        this.callbacks.onError(`video error ${error.code} ${error.message}`);
+        this.fail(`video error ${error.code} ${error.message}`);
       }
     });
   }
 
-  play(url: string, _lowLatency = false, withAudio = false): void {
+  play(url: string, lowLatency = false, withAudio = false): void {
     this.stop();
     const started = Date.now();
     this.video.style.display = "block";
+    this.video.muted = !withAudio;
     this.startStats();
+    this.withoutSound = withAudio ? () => this.play(url, lowLatency, false) : undefined;
 
     const onPlaying = (): void => {
       this.video.removeEventListener("playing", onPlaying);
+      this.withoutSound = undefined;
       this.callbacks.onFirstFrame(Date.now() - started, {
         codec: this.mime,
         width: this.video.videoWidth,
         height: this.video.videoHeight,
       });
     };
+    this.onPlaying = onPlaying;
     this.video.addEventListener("playing", onPlaying);
 
     const socket = new WebSocket(url);
@@ -100,6 +107,8 @@ export class MsePlayer implements StreamPlayer {
     clearInterval(this.statsTimer);
     this.statsTimer = undefined;
     this.bytes = 0;
+    this.withoutSound = undefined;
+    if (this.onPlaying) this.video.removeEventListener("playing", this.onPlaying);
     if (this.socket) {
       this.socket.onmessage = null;
       this.socket.onclose = null;
@@ -153,16 +162,36 @@ export class MsePlayer implements StreamPlayer {
       try {
         buffer = source.addSourceBuffer(mime);
       } catch (error) {
-        this.callbacks.onError(`addSourceBuffer(${mime}): ${String(error)}`);
+        this.fail(`addSourceBuffer(${mime}): ${String(error)}`);
         return;
       }
       buffer.mode = "segments";
       buffer.addEventListener("updateend", () => this.onUpdateEnd());
-      buffer.addEventListener("error", () => this.callbacks.onError("sourcebuffer error"));
+      buffer.addEventListener("error", () => {
+        if (this.buffer === buffer) this.fail("sourcebuffer error");
+      });
       this.buffer = buffer;
       this.flush();
-      this.video.play().catch((error: unknown) => this.callbacks.onError(`play(): ${String(error)}`));
+      const failed = (error: unknown): void => this.callbacks.onError(`play(): ${String(error)}`);
+      this.video.play().catch((error: unknown) => {
+        failed(error);
+        if (!this.video.muted) {
+          // A TV that refuses to start with sound still shows the picture.
+          this.video.muted = true;
+          this.video.play().catch(failed);
+        }
+      });
     });
+  }
+
+  /** A TV that cannot play the sound must still show the picture. */
+  private fail(message: string): void {
+    this.callbacks.onError(message);
+    const retry = this.withoutSound;
+    if (retry) {
+      this.callbacks.onStatus("opening again without sound");
+      retry();
+    }
   }
 
   private flush(): void {
@@ -175,7 +204,7 @@ export class MsePlayer implements StreamPlayer {
       try {
         buffer.appendBuffer(next);
       } catch (error) {
-        this.callbacks.onError(`appendBuffer: ${String(error)}`);
+        this.fail(`appendBuffer: ${String(error)}`);
       }
     }
   }
