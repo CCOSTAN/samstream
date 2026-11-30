@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Awaitable, Callable, Coroutine
+import time
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
@@ -214,6 +215,8 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         self._duration: float | None = None
         # Set while the last camera went to the corner: when the TV removes it.
         self._corner_until: float | None = None
+        # Command awaiting its first frame, and when it was asked for (debug log).
+        self._awaited_frame: tuple[int, float] | None = None
 
     async def async_added_to_hass(self) -> None:
         """Listen for the TV app reporting its first frame."""
@@ -666,7 +669,10 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         end of `duration`, returns there. A second call while the camera shows
         keeps the original place to go back to.
         """
-        source = await async_get_stream_source(self.hass, camera)
+        started = time.monotonic()
+        _LOGGER.debug("%s: play_stream of %s started", self.entity_id, camera)
+        with self._timed("camera stream source"):
+            source = await async_get_stream_source(self.hass, camera)
         if not source:
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
@@ -678,7 +684,8 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         entry = self.coordinator.config_entry
         options = entry.options
         ensure_tv_secret(self.hass, entry)
-        name = await async_publish_stream(self.hass, entry, source)
+        with self._timed("stream publish"):
+            name = await async_publish_stream(self.hass, entry, source)
         if corner is None:
             corner = (
                 options.get(CONF_CORNER, True)
@@ -695,9 +702,14 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             "text_position": options.get(CONF_TEXT_POSITION, DEFAULT_TEXT_POSITION),
             "text_size": options.get(CONF_TEXT_SIZE, DEFAULT_TEXT_SIZE),
         }
+
         # The corner decision and the takeover both need the app in front: ask
         # the TV once (on Home that is a request per installed app).
-        front = _once(self.coordinator.async_current_app)
+        async def current_app() -> str | None:
+            with self._timed("foreground check"):
+                return await self.coordinator.async_current_app()
+
+        front = _once(current_app)
         if corner and await self._async_something_playing(front):
             size = corner_size or options.get(CONF_CORNER_SIZE, DEFAULT_CORNER_SIZE)
             seconds = duration or options.get(
@@ -712,7 +724,10 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                 "message": message or "",
                 **text,
             }
-            if await self._async_show_corner(view):
+            with self._timed("corner attempt"):
+                shown = await self._async_show_corner(view)
+            if shown:
+                self._log_elapsed("play_stream done, in the corner,", started)
                 return
         stream_url = tv_stream_url(self.hass, entry, name)
         await self._async_take_over(
@@ -726,7 +741,9 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             return_to_previous=return_to_previous,
             stream_url=stream_url,
             front=front,
+            started=started,
         )
+        self._log_elapsed("play_stream done, full screen,", started)
 
     async def _async_something_playing(
         self, front: Callable[[], Awaitable[str | None]]
@@ -767,7 +784,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         shown = await async_show_camera(self.hass, host, secret, view)
         if not shown and not await async_notifier_alive(self.hass, host):
             # A notifier that does not come up soon must not hold the camera back.
-            with contextlib.suppress(TimeoutError):
+            with self._timed("notifier start"), contextlib.suppress(TimeoutError):
                 async with asyncio.timeout(NOTIFIER_START_SECONDS):
                     if await async_start_notifier(self.hass, entry):
                         for _ in range(NOTIFIER_START_CHECKS):
@@ -849,7 +866,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                 translation_domain=DOMAIN, translation_key="notifier_unreachable"
             )
 
-    async def _async_take_over(
+    async def _async_take_over(  # noqa: PLR0913 - what each caller can say
         self,
         command: dict[str, Any],
         *,
@@ -857,6 +874,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         return_to_previous: bool,
         stream_url: str | None = None,
         front: Callable[[], Awaitable[str | None]] | None = None,
+        started: float | None = None,
     ) -> None:
         """Queue `command`, open Samstream over what is on screen, plan the return.
 
@@ -870,25 +888,43 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         # The app pulls this when it starts (or within ~2 s if already open):
         # Samsung TVs ignore launch data for sideloaded apps.
         seq = set_command(self.hass, entry, command)
+        # Noted before the launch: an open app can show it before that returns.
+        self._awaited_frame = (seq, started or time.monotonic())
         if self._interruption is None:
-            self._interruption = await self._async_remember_screen(
-                pause=return_to_previous, front=front
-            )
+            with self._timed("remember screen"):
+                self._interruption = await self._async_remember_screen(
+                    pause=return_to_previous, front=front
+                )
         else:
             self._interruption.return_to_previous = return_to_previous
         try:
             if not self.coordinator.data.is_on:
-                await self.async_turn_on()
-                await self._async_wait_until_on()
-                await self._async_launch(SAMSTREAM_APP_ID)
-                # Show it as on now, not at the next poll (after the launch,
-                # which must not wait for a whole poll).
-                await self.coordinator.async_request_refresh()
+                with self._timed("wake"):
+                    await self.async_turn_on()
+                    await self._async_wait_until_on()
+                with self._timed("launch"):
+                    await self._async_launch(SAMSTREAM_APP_ID)
+                # Read volume and the rest now, not at the next poll (after the
+                # launch, which must not wait for a whole poll).
+                with self._timed("status refresh"):
+                    await self.coordinator.async_request_refresh()
             else:
-                await self._async_launch(SAMSTREAM_APP_ID)
+                with self._timed("launch"):
+                    await self._async_launch(SAMSTREAM_APP_ID)
         except HomeAssistantError:
             self._interruption = None
+            self._awaited_frame = None
             raise
+        # Show Samstream now. Asking the TV this soon could still name the app
+        # underneath (its `visible` flag lags a launch); the next poll confirms.
+        self.coordinator.async_set_updated_data(
+            replace(
+                self.coordinator.data,
+                is_on=True,
+                app_id=SAMSTREAM_APP_ID,
+                app_name=self.coordinator.apps.get(SAMSTREAM_APP_ID, "Samstream"),
+            )
+        )
         # The same camera already on screen only changes its text: no new frame.
         if not (
             self._frame_seen
@@ -952,6 +988,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             return
         self._cancel_timed_return()
         self._play_seq, self._stream_url, self._frame_seen = None, None, False
+        self._awaited_frame = None
         interruption, self._interruption = self._interruption, None
         returning = interruption is not None and interruption.return_to_previous
         # Look before the app sees "stop": it closes itself then.
@@ -981,6 +1018,21 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             await self.async_close_app(SAMSTREAM_APP_ID)
             await self._async_return_to_input(interruption)
         await self.coordinator.async_request_refresh()
+        if interruption.was_on:
+            # Last, so an answer still naming Samstream does not stay up.
+            self._show_handed_back(interruption)
+
+    @callback
+    def _show_handed_back(self, interruption: _Interruption) -> None:
+        """Show what Samstream gave the screen back to; the next poll confirms."""
+        app_id = interruption.previous_app
+        self.coordinator.async_set_updated_data(
+            replace(
+                self.coordinator.data,
+                app_id=app_id,
+                app_name=self.coordinator.apps.get(app_id, app_id) if app_id else None,
+            )
+        )
 
     async def _async_return_to_input(self, interruption: _Interruption) -> None:
         """Switch to the input that was under Samstream, if one is known."""
@@ -1035,7 +1087,8 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         # one thing known. Paused stays paused afterwards.
         paused = None
         if previous is not None:
-            paused = await self._async_paused()
+            with self._timed("playing or paused check"):
+                paused = await self._async_paused()
             if paused is None:
                 paused = self._paused_app == previous
         resume = (
@@ -1044,7 +1097,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             and self.coordinator.config_entry.options.get(CONF_RESUME, True)
         )
         if resume and pause:
-            with contextlib.suppress(SamstreamError):
+            with contextlib.suppress(SamstreamError), self._timed("pause key"):
                 await self.coordinator.tv.send_keys(["KEY_PAUSE"])
         return _Interruption(
             was_on=True,
@@ -1063,6 +1116,9 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
     @callback
     def _on_first_frame(self, seq: int) -> None:
         """Start `duration` now: the TV shows the camera."""
+        if self._awaited_frame is not None and seq >= self._awaited_frame[0]:
+            self._log_elapsed("first frame on the TV", self._awaited_frame[1])
+            self._awaited_frame = None
         if self._play_seq is None or seq < self._play_seq or self._frame_seen:
             return
         self._frame_seen = True
@@ -1086,6 +1142,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         interruption, self._interruption = self._interruption, None
         self._cancel_timed_return()
         self._play_seq, self._stream_url, self._frame_seen = None, None, False
+        self._show_handed_back(interruption)
         if interruption.previous_app:
             if interruption.resume:
                 self.hass.async_create_task(self._async_resume_after_back())
@@ -1120,11 +1177,38 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         for _ in range(LAUNCH_ATTEMPTS - 1):
             try:
                 await self.coordinator.tv.launch_app(app_id)
-            except SamstreamConnectionError:
+            except SamstreamConnectionError as err:
+                _LOGGER.debug(
+                    "%s: launch not accepted (%s), trying again",
+                    self.entity_id,
+                    type(err).__name__,
+                )
                 await asyncio.sleep(LAUNCH_RETRY_SECONDS)
             else:
                 return
         await self._async_call(self.coordinator.tv.launch_app(app_id))
+
+    @contextlib.contextmanager
+    def _timed(self, step: str) -> Iterator[None]:
+        """Log at debug level how long one step of showing something took."""
+        start = time.monotonic()
+        outcome = "failed after"
+        try:
+            yield
+            outcome = "took"
+        finally:
+            _LOGGER.debug(
+                "%s: %s %s %.2f s",
+                self.entity_id,
+                step,
+                outcome,
+                time.monotonic() - start,
+            )
+
+    def _log_elapsed(self, event: str, since: float) -> None:
+        _LOGGER.debug(
+            "%s: %s after %.2f s", self.entity_id, event, time.monotonic() - since
+        )
 
     async def _async_wait_until_on(self) -> None:
         """After waking the TV, give it time to accept the launch."""

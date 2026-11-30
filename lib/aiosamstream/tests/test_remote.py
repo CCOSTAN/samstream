@@ -26,6 +26,9 @@ class FakeRemote:
     opened = 0
     script: list[Any] = []
     sent: list[list[Any]] = []
+    # Token the TV sends on connecting (None: none), and what each connect sent it.
+    new_token: str | None = None
+    tokens: list[str | None] = []
 
     def __init__(self, **kwargs: Any) -> None:
         self.token = kwargs.get("token")
@@ -33,6 +36,8 @@ class FakeRemote:
 
     async def open(self) -> None:
         FakeRemote.opened += 1
+        FakeRemote.tokens.append(self.token)
+        self.token = FakeRemote.new_token or self.token
         self.alive = True
 
     def is_alive(self) -> bool:
@@ -54,6 +59,8 @@ def remote() -> Iterator[type[FakeRemote]]:
     FakeRemote.opened = 0
     FakeRemote.script = []
     FakeRemote.sent = []
+    FakeRemote.new_token = None
+    FakeRemote.tokens = []
     with patch("aiosamstream.tv.SamsungTVWSAsyncRemote", FakeRemote):
         yield FakeRemote
 
@@ -130,6 +137,32 @@ async def test_close_drops_connection(remote: type[FakeRemote]) -> None:
     await client.send_keys(["KEY_HOME"])
 
     assert remote.opened == 2
+
+
+async def test_new_token_is_reported_once_and_used(remote: type[FakeRemote]) -> None:
+    seen: list[str] = []
+    client = SamsungTV("192.168.1.11", MagicMock(), token="token", on_token=seen.append)
+    remote.new_token = "renewed"
+    await client.send_keys(["KEY_HOME"])
+    await client.close()
+    await client.send_keys(["KEY_HOME"])
+
+    assert seen == ["renewed"]
+    assert client.token == "renewed"
+    assert remote.tokens == ["token", "renewed"]
+
+
+@pytest.mark.parametrize("sent", [None, "token"])
+async def test_unchanged_token_is_not_reported(
+    remote: type[FakeRemote], sent: str | None
+) -> None:
+    seen: list[str] = []
+    client = SamsungTV("192.168.1.11", MagicMock(), token="token", on_token=seen.append)
+    remote.new_token = sent
+    await client.send_keys(["KEY_HOME"])
+
+    assert seen == []
+    assert client.token == "token"
 
 
 @pytest.mark.parametrize(

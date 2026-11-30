@@ -63,10 +63,21 @@ async def test_first_pairing_returns_new_token(remote: Any) -> None:
 
 
 async def test_stored_token_is_sent_and_kept(remote: Any) -> None:
-    tv = SamsungTV("192.168.1.11", MagicMock(), token="stored")
+    seen: list[str] = []
+    tv = SamsungTV("192.168.1.11", MagicMock(), token="stored", on_token=seen.append)
 
     assert await tv.pair() == "stored"
     assert remote.instances[0].kwargs["token"] == "stored"
+    assert seen == []
+
+
+async def test_pairing_reports_a_replaced_token(remote: Any) -> None:
+    remote.behaviour = "token:12345678"
+    seen: list[str] = []
+    tv = SamsungTV("192.168.1.11", MagicMock(), token="stored", on_token=seen.append)
+
+    assert await tv.pair() == "12345678"
+    assert seen == ["12345678"]
 
 
 @pytest.mark.parametrize(

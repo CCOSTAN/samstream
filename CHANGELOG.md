@@ -2,6 +2,17 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## Unreleased
+
+- **Pairing token:** a new token from the TV is now saved. This may stop the TV asking for
+  permission again after a Home Assistant restart.
+- **Faster status:** after a camera, message or media file opens full screen, the media player
+  shows Samstream at once instead of at the next status check. Leaving it shows the previous
+  app (or none) just as quickly.
+- **Debug log:** with debug logging on, it shows how long each step of opening a camera takes.
+  The TV's pairing token is now hidden in the log; earlier versions wrote it there, so remove it
+  before sharing an older log.
+
 ## 0.4.0b3 (2026-11-29)
 
 A third beta: camera sound and a faster start. Coming from 0.3.1, read the automation note under

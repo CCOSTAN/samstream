@@ -12,6 +12,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.samstream.const import (
     CONF_SCAN_INTERVAL,
+    CONF_TOKEN,
     CONF_WOL_TARGET,
     DOMAIN,
 )
@@ -45,6 +46,23 @@ async def test_setup_with_tv_off(
 
     assert mock_entry.state is ConfigEntryState.LOADED
     assert hass.states.get("media_player.65_neo_qled_8k").state == "off"
+
+
+async def test_a_renewed_token_is_saved_without_a_reload(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, mock_tv: MagicMock
+) -> None:
+    with patch("custom_components.samstream.SamsungTV", return_value=mock_tv) as tv:
+        assert await hass.config_entries.async_setup(mock_entry.entry_id)
+        await hass.async_block_till_done()
+    data = dict(mock_entry.data)
+    runtime = mock_entry.runtime_data
+
+    tv.call_args.kwargs["on_token"]("renewed")
+    await hass.async_block_till_done()
+
+    assert mock_entry.data == {**data, CONF_TOKEN: "renewed"}
+    assert mock_entry.runtime_data is runtime
+    mock_tv.close.assert_not_awaited()
 
 
 async def test_options_change_reloads(

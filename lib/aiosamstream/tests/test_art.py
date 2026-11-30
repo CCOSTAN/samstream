@@ -81,6 +81,30 @@ async def test_get_art_mode_off() -> None:
     assert await _tv_with(ws).get_art_mode() is False
 
 
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [({"token": "renewed"}, ["renewed"]), ({"token": "t"}, []), ({}, [])],
+)
+async def test_token_sent_on_connecting_is_kept(
+    data: dict[str, str], expected: list[str]
+) -> None:
+    ws = FakeWS({"get_artmode_status": {"value": "on"}}, ready=False)
+    for frame in (
+        {"event": "ms.channel.connect", "data": data},
+        {"event": "ms.channel.ready"},
+    ):
+        ws._q.append(_Msg(aiohttp.WSMsgType.TEXT, json.dumps(frame)))  # noqa: SLF001
+    session = MagicMock()
+    session.ws_connect = AsyncMock(return_value=ws)
+    seen: list[str] = []
+    tv = SamsungTV("192.168.1.22", session, token="t", on_token=seen.append)
+
+    await tv.get_art_mode()
+
+    assert seen == expected
+    assert tv.token == (expected[0] if expected else "t")
+
+
 async def test_art_list_parses_content_list() -> None:
     content = [{"content_id": "MY_F0001", "category_id": "MY-C0002"}]
     ws = FakeWS({"get_content_list": {"content_list": json.dumps(content)}})

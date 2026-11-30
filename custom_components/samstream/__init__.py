@@ -12,7 +12,7 @@ from aiosamstream.ocf import release_tv
 from homeassistant.components.media_player.const import DOMAIN as MEDIA_PLAYER_DOMAIN
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_MAC, CONF_MODEL, CONF_NAME, Platform
-from homeassistant.core import HomeAssistant, SupportsResponse
+from homeassistant.core import HomeAssistant, SupportsResponse, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -337,6 +337,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SamstreamConfigEntry) ->
         entry.data[CONF_HOST],
         async_get_clientsession(hass),
         token=entry.data.get(CONF_TOKEN),
+        on_token=partial(_async_save_token, hass, entry),
     )
     coordinator = SamstreamCoordinator(hass, entry, tv)
     await coordinator.async_config_entry_first_refresh()
@@ -377,6 +378,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: SamstreamConfigEntry) ->
         async_track_time_interval(hass, _check_certificates, CERT_CHECK_INTERVAL)
     )
     return True
+
+
+@callback
+def _async_save_token(
+    hass: HomeAssistant, entry: SamstreamConfigEntry, token: str
+) -> None:
+    """Store a pairing token the TV renewed, or it asks again after a restart."""
+    if entry.data.get(CONF_TOKEN) == token:
+        return
+    _LOGGER.debug("%s sent a new pairing token; saving it", entry.title)
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_TOKEN: token}
+    )
 
 
 async def _async_options_updated(

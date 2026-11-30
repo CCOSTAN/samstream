@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 
 import aiohttp
 from samsungtvws.async_remote import SamsungTVWSAsyncRemote
@@ -30,8 +30,11 @@ from .exceptions import (
 )
 from .lounge import play_youtube
 from .models import AppStatus, DeviceInfo
+from .redact import hide_tokens_in_logs
 from .upnp import RenderingControl
 from .wol import DEFAULT_TARGET, send_magic_packet
+
+hide_tokens_in_logs()
 
 DEFAULT_TIMEOUT = 10.0
 # Long enough for someone to walk to the TV and press "Allow".
@@ -52,7 +55,7 @@ FULL_OFF_HOLD_SECONDS = 3.0
 class SamsungTV:
     """One Samsung TV, addressed by host, sharing the caller's aiohttp session."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - keyword-only options
         self,
         host: str,
         session: aiohttp.ClientSession,
@@ -60,11 +63,17 @@ class SamsungTV:
         token: str | None = None,
         name: str = CLIENT_NAME,
         timeout: float = DEFAULT_TIMEOUT,
+        on_token: Callable[[str], None] | None = None,
     ) -> None:
-        """Create a client; nothing is sent until a method is awaited."""
+        """Create a client; nothing is sent until a method is awaited.
+
+        `on_token` is called (in the event loop) whenever the TV hands out a
+        pairing token other than the one held, so the caller can store it.
+        """
         self.host = host
         self._session = session
         self._token = token
+        self._on_token = on_token
         self._name = name
         self._timeout = timeout
         self.rendering = RenderingControl(host, session)
@@ -189,7 +198,7 @@ class SamsungTV:
         finally:
             await remote.close()
 
-        self._token = remote.token
+        self._keep_token(remote.token)
         return self._token
 
     async def is_on(self) -> bool:
@@ -328,6 +337,7 @@ class SamsungTV:
             token=self._token,
             name=self._name,
             timeout=self._timeout,
+            on_token=self._keep_token,
         )
 
     async def get_art_mode(self) -> bool:
@@ -419,8 +429,16 @@ class SamsungTV:
             remote = self._new_remote()
             await remote.open()
             self._remote = remote
-            self._token = remote.token or self._token
+            self._keep_token(remote.token)
         return self._remote
+
+    def _keep_token(self, token: str | None) -> None:
+        """Use a token the TV handed out from now on, and report a new one."""
+        if not token or token == self._token:
+            return
+        self._token = token
+        if self._on_token is not None:
+            self._on_token(token)
 
     async def _drop_remote(self) -> None:
         remote, self._remote = self._remote, None

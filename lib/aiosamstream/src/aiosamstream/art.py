@@ -26,6 +26,7 @@ import socket
 import ssl
 import time
 import uuid
+from collections.abc import Callable
 from types import TracebackType
 from typing import Any, Self
 
@@ -121,7 +122,7 @@ def _read_files(sock: socket.socket) -> dict[str, tuple[bytes, str]]:
 class ArtConnection:
     """One open art-app channel; reused across requests within a `with` block."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - keyword-only options
         self,
         host: str,
         session: aiohttp.ClientSession,
@@ -129,13 +130,18 @@ class ArtConnection:
         token: str | None,
         name: str,
         timeout: float = _REQUEST_TIMEOUT,
+        on_token: Callable[[str], None] | None = None,
     ) -> None:
-        """Create a client for `host`; nothing connects until `open()`."""
+        """Create a client for `host`; nothing connects until `open()`.
+
+        `on_token` gets the pairing token when the TV sends one on connecting.
+        """
         self._host = host
         self._session = session
         self._token = token
         self._name = name
         self._timeout = timeout
+        self._on_token = on_token
         self._ws: aiohttp.ClientWebSocketResponse | None = None
 
     @property
@@ -180,6 +186,7 @@ class ArtConnection:
                     if event == _MS_CHANNEL_READY:
                         return
                     if event == _MS_CHANNEL_CONNECT:
+                        self._report_token(frame)
                         continue  # keep waiting for ready
         except TimeoutError as err:
             await self.close()
@@ -192,6 +199,12 @@ class ArtConnection:
         if ws is not None and not ws.closed:
             with contextlib.suppress(aiohttp.ClientError, OSError):  # already gone
                 await ws.close()
+
+    def _report_token(self, frame: dict[str, Any]) -> None:
+        data = frame.get("data")
+        token = data.get("token") if isinstance(data, dict) else None
+        if isinstance(token, str) and token and self._on_token is not None:
+            self._on_token(token)
 
     async def _recv_frame(self) -> dict[str, Any]:
         ws = self._ws

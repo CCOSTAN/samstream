@@ -2,8 +2,10 @@
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -15,7 +17,10 @@ from aiosamstream import SAMSTREAM_APP_ID, SamstreamConnectionError
 from homeassistant.core import HomeAssistant
 from homeassistant.core_config import async_process_ha_core_config
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.dispatcher import (
+    async_dispatcher_connect,
+    async_dispatcher_send,
+)
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
@@ -28,6 +33,8 @@ from custom_components.samstream.stream_relay import (
     stream_name,
 )
 from custom_components.samstream.tv_session import session_answer, signal_playing
+
+from .conftest import YOUTUBE
 
 # `hass_client_no_auth` drives the relay views (real WebSocket upgrades), not
 # the `enable_socket` marker: HA's plugin re-disables sockets after the marker.
@@ -189,6 +196,88 @@ async def test_play_camera_and_wake_tv(hass: HomeAssistant, mock_tv: MagicMock) 
 
     mock_tv.power_on.assert_awaited_once()
     assert launched_payload(hass, mock_tv)["stream"]["label"] == "Gate"
+
+
+@pytest.mark.parametrize("was_on", [True, False])
+@pytest.mark.usefixtures("setup_entry")
+async def test_samstream_shows_as_soon_as_it_is_launched(
+    hass: HomeAssistant,
+    mock_tv: MagicMock,
+    was_on: bool,  # noqa: FBT001
+) -> None:
+    """No wait for a poll, even while the TV still names the app underneath."""
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
+    coordinator.async_set_updated_data(
+        replace(
+            coordinator.data,
+            is_on=was_on,
+            app_id=YOUTUBE.app_id if was_on else None,
+            app_name="YouTube" if was_on else None,
+        )
+    )
+    mock_tv.foreground_app = AsyncMock(return_value=replace(YOUTUBE, visible=True))
+    mock_tv.app_status = AsyncMock(return_value=replace(YOUTUBE, visible=True))
+    mock_tv.is_on = AsyncMock(return_value=True)
+    with patch(
+        "custom_components.samstream.media_player.async_get_stream_source",
+        AsyncMock(return_value=RTSP),
+    ):
+        await hass.services.async_call(
+            DOMAIN,
+            "play_stream",
+            {"entity_id": TV, "camera": "camera.gate", "corner": False},
+            blocking=True,
+        )
+
+    state = hass.states.get(TV)
+    assert state.state == "on"
+    assert state.attributes["app_id"] == SAMSTREAM_APP_ID
+    assert state.attributes["app_name"] == "Samstream"
+
+
+@pytest.mark.usefixtures("setup_entry")
+async def test_debug_log_times_each_step_without_secrets(
+    hass: HomeAssistant, mock_tv: MagicMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    logger = "custom_components.samstream.media_player"
+    caplog.set_level(logging.DEBUG, logger=logger)
+    mock_tv.foreground_app = AsyncMock(return_value=replace(YOUTUBE, visible=True))
+    mock_tv.app_status = AsyncMock(return_value=replace(YOUTUBE, visible=True))
+    with patch(
+        "custom_components.samstream.media_player.async_get_stream_source",
+        AsyncMock(return_value=RTSP),
+    ):
+        await hass.services.async_call(
+            DOMAIN,
+            "play_stream",
+            {"entity_id": TV, "camera": "camera.gate"},
+            blocking=True,
+        )
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    seq = session_answer(hass, entry, 0)["seq"]
+    async_dispatcher_send(hass, signal_playing(entry.entry_id), seq)
+    await hass.async_block_till_done()
+
+    text = "\n".join(r.getMessage() for r in caplog.records if r.name == logger)
+    for step in (
+        "play_stream of camera.gate started",
+        "camera stream source took",
+        "stream publish took",
+        "foreground check took",
+        "notifier start took",
+        "corner attempt took",
+        "playing or paused check took",
+        "pause key took",
+        "remember screen took",
+        "launch took",
+        "play_stream done, full screen, after",
+        "first frame on the TV after",
+    ):
+        assert step in text
+    assert entry.data[CONF_TV_SECRET] not in text
+    assert "rtsp://" not in text
+    assert "ws://" not in text
+    assert "http://" not in text
 
 
 @pytest.mark.usefixtures("setup_entry")

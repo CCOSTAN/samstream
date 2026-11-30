@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from aiosamstream import SAMSTREAM_APP_ID, SamstreamConnectionError
+from aiosamstream import SAMSTREAM_APP_ID, AppStatus, SamstreamConnectionError
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -392,6 +392,58 @@ async def test_back_keeps_a_paused_app_paused(
         closed(hass)
         await hass.async_block_till_done()
     assert keys(tv) == []
+
+
+def still_names_samstream(tv: MagicMock) -> None:
+    """The TV's REST `visible` flag lagging behind Samstream leaving."""
+    samstream = AppStatus(SAMSTREAM_APP_ID, "Samstream", True, True, "0.16.0")
+    tv.foreground_app = AsyncMock(return_value=samstream)
+    tv.app_status = AsyncMock(return_value=samstream)
+
+
+def app_in_front(hass: HomeAssistant) -> str | None:
+    return hass.states.get(TV).attributes.get("app_id")
+
+
+@pytest.mark.parametrize("resume", [True, False])
+async def test_return_shows_the_previous_app_at_once(
+    hass: HomeAssistant,
+    watching_youtube: MagicMock,
+    resume: bool,  # noqa: FBT001
+) -> None:
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    hass.config_entries.async_update_entry(entry, options={"resume_playback": resume})
+    await hass.async_block_till_done()
+    await play(hass)
+    assert app_in_front(hass) == SAMSTREAM_APP_ID
+    still_names_samstream(watching_youtube)
+    await stop(hass)
+
+    assert app_in_front(hass) == YOUTUBE.app_id
+
+
+async def test_return_to_home_no_longer_shows_samstream(
+    hass: HomeAssistant, mock_tv: MagicMock
+) -> None:
+    await play(hass, corner=False)
+    still_names_samstream(mock_tv)
+    await stop(hass)
+
+    assert app_in_front(hass) is None
+
+
+async def test_back_shows_the_app_underneath_at_once(
+    hass: HomeAssistant, watching_youtube: MagicMock
+) -> None:
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    hass.config_entries.async_update_entry(entry, options={"resume_playback": False})
+    await hass.async_block_till_done()
+    await play(hass, corner=False)
+    still_names_samstream(watching_youtube)
+    closed(hass)
+    await hass.async_block_till_done()
+
+    assert app_in_front(hass) == YOUTUBE.app_id
 
 
 async def test_return_button(hass: HomeAssistant, watching_youtube: MagicMock) -> None:
