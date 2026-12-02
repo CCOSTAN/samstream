@@ -2,6 +2,16 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.2 (2026-12-02)
+
+- **New:** a setting for TVs whose inputs are called `HDMI1`, not `HDMI 1`. Turn on *HDMI inputs
+  without a space* under Configure → Network, and the source list and the dashboard card show
+  `HDMI1` to `HDMI4`. Either spelling still works when you choose a source
+  ([#9](https://github.com/Mrslimon/samstream/issues/9)). Without local control the TV does not
+  tell Samstream what it calls its inputs, which is why this is a setting.
+
+**After updating, restart Home Assistant.** The TV app stays at 0.16.0.
+
 ## 0.4.1 (2026-12-02)
 
 A small security release after a review of the integration. Nothing else changes.

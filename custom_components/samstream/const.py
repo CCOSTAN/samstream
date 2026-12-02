@@ -1,7 +1,8 @@
 """Constants for the Samstream integration."""
 
+from collections.abc import Mapping
 from datetime import timedelta
-from typing import Final
+from typing import Any, Final
 
 DOMAIN: Final = "samstream"
 
@@ -17,6 +18,7 @@ CONF_EXTRA_APPS: Final = "extra_apps"
 CONF_CAMERAS: Final = "cameras"
 # Play a camera's sound on the TV (full screen only); on unless switched off.
 CONF_CAMERA_SOUND: Final = "camera_sound"
+CONF_HDMI_NO_SPACE: Final = "hdmi_no_space"
 MAX_CONFIGURED_CAMERAS: Final = 9  # the TV app's digit keys 1-9
 CONF_LANGUAGE: Final = "language"
 CONF_THEME: Final = "theme"
@@ -131,3 +133,13 @@ SOURCE_KEYS: Final = {
     "HDMI 3": "KEY_HDMI3",
     "HDMI 4": "KEY_HDMI4",
 }
+
+
+def source_keys(options: Mapping[str, Any]) -> dict[str, str]:
+    """`SOURCE_KEYS`, with the HDMI inputs spelled as the user's TV does.
+
+    Most TVs say "HDMI 1"; some (a 2022 Q70BA, for one) say "HDMI1".
+    """
+    if not options.get(CONF_HDMI_NO_SPACE):
+        return dict(SOURCE_KEYS)
+    return {name.replace("HDMI ", "HDMI"): key for name, key in SOURCE_KEYS.items()}

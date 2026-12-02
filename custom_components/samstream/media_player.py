@@ -65,6 +65,7 @@ from .const import (
     SOURCE_HOME,
     SOURCE_KEYS,
     TV_HOME_APP,
+    source_keys,
 )
 from .coordinator import SamstreamCoordinator
 from .entity import SamstreamEntity
@@ -322,7 +323,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         ocf = self.coordinator.data.ocf
         if ocf is not None and ocf.input_sources:
             return [SOURCE_HOME, *(name for _id, name in ocf.input_sources), *apps]
-        return [*SOURCE_KEYS, *apps]
+        return [*source_keys(self.coordinator.config_entry.options), *apps]
 
     @property
     def supported_features(self) -> MediaPlayerEntityFeature:
@@ -488,7 +489,10 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                 if name == source or _source_match(name) == wanted:
                     await self._async_call(_sent(device.select_input(source_id)))
                     return
-        for known, key in SOURCE_KEYS.items():
+        for known, key in {
+            **SOURCE_KEYS,
+            **source_keys(self.coordinator.config_entry.options),
+        }.items():
             # "HDMI1" and "hdmi 1" are the same input: TVs spell it both ways.
             if known == source or _source_match(known) == wanted:
                 await self._async_call(self.coordinator.tv.send_keys([key]))

@@ -87,6 +87,7 @@ from .const import (
     CONF_DISTRIBUTOR_P12,
     CONF_EXTRA_APPS,
     CONF_FRAME_POWER,
+    CONF_HDMI_NO_SPACE,
     CONF_LANGUAGE,
     CONF_OCF,
     CONF_OCF_DEVICE_UUID,
@@ -981,8 +982,10 @@ class SamstreamOptionsFlow(_LocalControlSteps, OptionsFlow):
                 options = {
                     key: value
                     for key, value in self.config_entry.options.items()
-                    if key != CONF_EXTRA_APPS
+                    if key not in (CONF_EXTRA_APPS, CONF_HDMI_NO_SPACE)
                 }
+                if user_input.get(CONF_HDMI_NO_SPACE):
+                    options[CONF_HDMI_NO_SPACE] = True  # stored only when switched on
                 return self.async_create_entry(
                     data={
                         **options,
@@ -1014,6 +1017,12 @@ class SamstreamOptionsFlow(_LocalControlSteps, OptionsFlow):
                             mode=NumberSelectorMode.BOX,
                         )
                     ),
+                    vol.Required(
+                        CONF_HDMI_NO_SPACE,
+                        default=bool(
+                            self.config_entry.options.get(CONF_HDMI_NO_SPACE, False)
+                        ),
+                    ): bool,
                 }
             ),
             errors=errors,

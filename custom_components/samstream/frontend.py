@@ -24,7 +24,7 @@ from homeassistant.components.websocket_api.decorators import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
-from .const import DOMAIN, SOURCE_HOME, SOURCE_KEYS
+from .const import DOMAIN, SOURCE_HOME, source_keys
 from .logos import async_app_logos
 from .validation import vol
 
@@ -70,7 +70,11 @@ async def websocket_apps(
         {
             "home": SOURCE_HOME,
             # Live TV and HDMI inputs: tiles after Home (select_source by name).
-            "sources": [name for name in SOURCE_KEYS if name != SOURCE_HOME],
+            "sources": [
+                name
+                for name in source_keys(coordinator.config_entry.options)
+                if name != SOURCE_HOME
+            ],
             "current": coordinator.data.app_id,
             "apps": [
                 {"id": app_id, "name": name, "logo": logos.get(app_id)}

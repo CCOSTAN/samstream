@@ -108,6 +108,44 @@ async def test_select_input_ignores_spacing_and_case(
     mock_tv.send_keys.assert_awaited_once_with([key])
 
 
+async def test_hdmi_names_without_a_space_option(
+    hass: HomeAssistant, setup_entry: MockConfigEntry, mock_tv: MagicMock
+) -> None:
+    """A TV that calls its inputs HDMI1 gets that spelling in the list and card."""
+    result = await hass.config_entries.options.async_init(setup_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "network"}
+    )
+    await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "wol_target": "192.168.1.255",
+            "scan_interval": 10,
+            "hdmi_no_space": True,
+        },
+    )
+    await hass.async_block_till_done()
+
+    assert setup_entry.options["hdmi_no_space"] is True
+    sources = hass.states.get(TV).attributes["source_list"]
+    assert sources[:7] == [
+        "Home",
+        "Input list",
+        "Live TV",
+        "HDMI1",
+        "HDMI2",
+        "HDMI3",
+        "HDMI4",
+    ]
+    await hass.services.async_call(
+        "media_player",
+        "select_source",
+        {ATTR_ENTITY_ID: TV, ATTR_INPUT_SOURCE: "HDMI1"},
+        blocking=True,
+    )
+    mock_tv.send_keys.assert_awaited_once_with(["KEY_HDMI1"])
+
+
 @pytest.mark.usefixtures("setup_entry")
 async def test_select_home_presses_home(
     hass: HomeAssistant, mock_tv: MagicMock

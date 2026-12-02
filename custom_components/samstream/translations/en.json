@@ -152,10 +152,12 @@
         "title": "Network and TV check interval",
         "description": "Home Assistant wakes the TV with a Wake-on-LAN packet sent to this address. Use your network's broadcast address (for example 192.168.1.255). Inside Docker a global broadcast (255.255.255.255) does not reach the TV.\n\nThe TV is also checked on a timer for power and the app in front. Volume, mute, input and channel arrive instantly when local control is on, and a power change reported by the TV triggers an immediate check.",
         "data": {
+          "hdmi_no_space": "HDMI inputs without a space (HDMI1)",
           "wol_target": "Wake-on-LAN address",
           "scan_interval": "TV check interval"
         },
         "data_description": {
+          "hdmi_no_space": "Name the inputs HDMI1, HDMI2 and so on, as some TVs do, instead of HDMI 1, HDMI 2. Either spelling still works when you choose a source.",
           "wol_target": "IPv4 broadcast address of the TV's network, or the TV's own IP.",
           "scan_interval": "How often Home Assistant asks the TV (seconds, 3 to 300). Lower is quicker but busier; the default is 10."
         }
