@@ -139,6 +139,14 @@ play_stream:
             - small
             - medium
             - large
+    corner_fit:
+      selector:
+        select:
+          translation_key: corner_fit
+          options:
+            - contain
+            - cover
+            - fill
 
 show_message:
   target:

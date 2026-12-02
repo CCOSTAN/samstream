@@ -100,6 +100,8 @@ SOURCE_HOME: Final = "Home"
 # The corner camera: drawn by the notifier over whatever is playing.
 CORNERS: Final = ("top_left", "top_right", "bottom_left", "bottom_right")
 CORNER_SIZES: Final = ("small", "medium", "large")
+# How the camera fills the corner box (the TV app's Fit / Fill / Stretch).
+CORNER_FITS: Final = ("contain", "cover", "fill")
 # The former play_stream `tv_corner` field, still accepted from automations.
 TV_CORNERS: Final = ("off", "on", *CORNERS)
 # Text over a camera, in the corner and full screen.
@@ -109,11 +111,13 @@ TEXT_SIZES: Final = ("normal", "large", "extra_large")
 CONF_CORNER: Final = "corner_view"
 CONF_TV_CORNER: Final = "tv_corner"  # which corner
 CONF_CORNER_SIZE: Final = "corner_size"
+CONF_CORNER_FIT: Final = "corner_fit"
 CONF_CORNER_SECONDS: Final = "corner_seconds"
 CONF_TEXT_POSITION: Final = "text_position"
 CONF_TEXT_SIZE: Final = "text_size"
 DEFAULT_TV_CORNER: Final = "top_right"
 DEFAULT_CORNER_SIZE: Final = "large"
+DEFAULT_CORNER_FIT: Final = "contain"
 # A corner camera cannot be closed with the remote, so it always has an end.
 DEFAULT_CORNER_SECONDS: Final = 30
 MIN_CORNER_SECONDS: Final = 5

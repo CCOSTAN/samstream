@@ -37,6 +37,7 @@ from .const import (
     CONF_OCF_OWNER_PSK,
     CONF_OCF_SECURE_PORT,
     CONF_TOKEN,
+    CORNER_FITS,
     CORNER_SIZES,
     CORNERS,
     DOMAIN,
@@ -129,6 +130,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             vol.Optional("corner"): cv.boolean,
             vol.Optional("corner_position"): vol.In(CORNERS),
             vol.Optional("corner_size"): vol.In(CORNER_SIZES),
+            vol.Optional("corner_fit"): vol.In(CORNER_FITS),
             # The former field: "off" means corner false, a corner its position.
             vol.Optional("tv_corner"): vol.In(TV_CORNERS),
         },

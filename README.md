@@ -151,6 +151,7 @@ actions:
       corner: true                 # false: always full screen
       corner_position: top_left    # top_left, top_right, bottom_left, bottom_right
       corner_size: medium          # small, medium, large (default)
+      corner_fit: fill             # contain (default), cover (crop) or fill (stretch)
       duration: 30
 ```
 
@@ -464,7 +465,7 @@ Everything is set up through the UI; there is no YAML configuration.
 | Local control | pair / reconnect / release; port and advertised host, for unusual networks |
 | Voice bridge | turn the per-TV webhook on/off, show the reply on the TV |
 | Playback | resume playback after a takeover; what "off" means on a Frame (fully off or Art Mode) |
-| Cameras | the cameras in the TV app; corner view on or off, corner, box size, time on screen; text position and size |
+| Cameras | the cameras in the TV app; corner view on or off, corner, box size, how the picture fills it (fit, fill or stretch), time on screen; text position and size |
 
 ## Entities
 

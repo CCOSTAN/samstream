@@ -136,6 +136,7 @@
           "corner_view": "Show cameras in a corner",
           "tv_corner": "Corner",
           "corner_size": "Corner camera size",
+          "corner_fit": "Corner camera picture",
           "text_position": "Text position",
           "text_size": "Text size",
           "corner_seconds": "Corner camera stays for"
@@ -641,6 +642,10 @@
         "corner_size": {
           "name": "Corner size",
           "description": "Defaults to the Cameras setting."
+        },
+        "corner_fit": {
+          "name": "Corner picture",
+          "description": "How the camera fills the corner box. Defaults to the Cameras setting."
         }
       }
     },
@@ -938,6 +943,13 @@
         "small": "Small",
         "medium": "Medium",
         "large": "Large"
+      }
+    },
+    "corner_fit": {
+      "options": {
+        "contain": "Fit (whole picture)",
+        "cover": "Fill (crop)",
+        "fill": "Stretch"
       }
     },
     "text_position": {

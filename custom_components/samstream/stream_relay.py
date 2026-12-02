@@ -167,12 +167,16 @@ def tv_stream_url(hass: HomeAssistant, entry: SamstreamConfigEntry, name: str) -
 
 
 def tv_mjpeg_url(
-    hass: HomeAssistant, entry: SamstreamConfigEntry, name: str, size: str
+    hass: HomeAssistant,
+    entry: SamstreamConfigEntry,
+    name: str,
+    size: str,
+    fit: str = "contain",
 ) -> str:
     """HTTP URL of the picture stream (MJPEG) the corner camera on the TV shows."""
     ws = tv_stream_url(hass, entry, name)
     url = ws.replace("ws", "http", 1).replace("/stream/", "/mjpeg/", 1)
-    return f"{url}?size={size}"
+    return f"{url}?size={size}&fit={fit}"
 
 
 class SamstreamStreamView(HomeAssistantView):
@@ -281,7 +285,11 @@ class SamstreamMjpegView(HomeAssistantView):
             return web.Response(status=HTTPStatus.NOT_FOUND)
         size = request.query.get("size", "")
         process = await asyncio.create_subprocess_exec(
-            *mjpeg_args(source, PICTURE_SIZES.get(size, PICTURE_SIZES["medium"])),
+            *mjpeg_args(
+                source,
+                PICTURE_SIZES.get(size, PICTURE_SIZES["medium"]),
+                request.query.get("fit", "contain"),
+            ),
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
@@ -315,16 +323,26 @@ MJPEG_BOUNDARY = "ffmpeg"  # ffmpeg's mpjpeg muxer default
 PICTURE_SIZES = {"small": (480, 270), "medium": (640, 360), "large": (880, 496)}
 
 
-def mjpeg_args(source: str, size: tuple[int, int]) -> list[str]:
+def mjpeg_args(source: str, size: tuple[int, int], fit: str = "contain") -> list[str]:
     """Decode the restream to 8 JPEG frames a second at `size` (multipart).
 
-    Other shapes than 16:9 are letterboxed, never stretched.
+    `fit` is how it fills the box, as in the TV app: `contain` letterboxes (never
+    stretched), `cover` fills the box and crops the overflow, `fill` stretches.
     """
     width, height = size
-    picture = (
-        f"fps=8,scale={width}:{height}:force_original_aspect_ratio=decrease,"
-        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
-    )
+    if fit == "fill":
+        shape = f"scale={width}:{height}"
+    elif fit == "cover":
+        shape = (
+            f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+            f"crop={width}:{height}"
+        )
+    else:
+        shape = (
+            f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
+        )
+    picture = f"fps=8,{shape}"
     return [
         _FFMPEG,
         "-hide_banner",

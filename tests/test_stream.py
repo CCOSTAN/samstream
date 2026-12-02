@@ -29,6 +29,7 @@ from custom_components.samstream.stream_relay import (
     _NO_SOUND,
     _allowed,
     async_publish_stream,
+    mjpeg_args,
     mse_codec,
     stream_name,
 )
@@ -714,6 +715,22 @@ async def test_one_camera_on_two_tvs(hass: HomeAssistant) -> None:
     assert _allowed(hass, name, "secret-living-room")
     assert _allowed(hass, name, "secret-bedroom")
     assert not _allowed(hass, name, "secret-other")
+
+
+@pytest.mark.parametrize(
+    ("fit", "expected"),
+    [
+        ("contain", "scale=480:270:force_original_aspect_ratio=decrease,pad=480:270:"),
+        ("cover", "scale=480:270:force_original_aspect_ratio=increase,crop=480:270"),
+        ("fill", "fps=8,scale=480:270"),
+        ("unknown", "force_original_aspect_ratio=decrease,pad=480:270:"),
+    ],
+)
+def test_mjpeg_args_fit(fit: str, expected: str) -> None:
+    args = mjpeg_args("rtsp://cam", (480, 270), fit)
+    assert expected in args[args.index("-vf") + 1]
+    if fit == "fill":
+        assert "pad=" not in args[args.index("-vf") + 1]
 
 
 async def test_mjpeg_relay(

@@ -89,7 +89,7 @@ async def test_corner_over_an_app(
         "corner": "top_right",
         "size": "large",
         "seconds": "30",
-        "url": f"http://192.168.1.5:8123/api/samstream/tv/{secret}/mjpeg/cam?size=large",
+        "url": f"http://192.168.1.5:8123/api/samstream/tv/{secret}/mjpeg/cam?size=large&fit=contain",
         "title": "Front door",
         "message": "شخص عند الباب",
         "text_position": "bottom",
@@ -107,6 +107,7 @@ async def test_corner_follows_the_cameras_settings(
         hass,
         tv_corner="bottom_left",
         corner_size="small",
+        corner_fit="cover",
         corner_seconds=90,
         text_position="top",
         text_size="extra_large",
@@ -116,9 +117,18 @@ async def test_corner_follows_the_cameras_settings(
     shown = view(notifier)
     assert shown["corner"] == "bottom_left"
     assert shown["size"] == "small"
-    assert shown["url"].endswith("?size=small")
+    assert shown["url"].endswith("?size=small&fit=cover")
     assert shown["seconds"] == "90"
     assert (shown["text_position"], shown["text_size"]) == ("top", "extra_large")
+
+
+async def test_corner_fit_can_be_set_per_call(
+    hass: HomeAssistant, watching_youtube: MagicMock, notifier: dict
+) -> None:
+    set_options(hass, corner_fit="contain")
+    await hass.async_block_till_done()
+    await play(hass, corner_fit="fill")
+    assert view(notifier)["url"].endswith("&fit=fill")
 
 
 async def test_action_fields_win_over_the_settings(

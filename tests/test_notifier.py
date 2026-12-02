@@ -125,7 +125,7 @@ VIEW = {
     "corner": "top_right",
     "size": "medium",
     "seconds": "30",
-    "url": "http://192.168.1.5:8123/api/samstream/tv/s/mjpeg/n?size=medium",
+    "url": "http://192.168.1.5:8123/api/samstream/tv/s/mjpeg/n?size=medium&fit=contain",
     "title": "الباب",
     "message": "A parcel & a courier + more",
     "text_position": "bottom",

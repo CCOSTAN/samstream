@@ -22,6 +22,15 @@ update from 0.4.0, 0.4.1 or 0.4.2, the first section is new to you.
 - The README is shorter: a smaller comparison table and grouped installation, setup and
   troubleshooting steps.
 
+### 🖼️ Corner camera fits the box (new in 0.4.3)
+
+- **New:** *Corner camera picture* under Configure → Cameras, with the TV app's three modes: **Fit**
+  (the whole picture, with bars if the shape differs, the default), **Fill (crop)** and
+  **Stretch**. Before, a camera that was not 16:9 always had bars in the corner box. `play_stream`
+  also takes `corner_fit` for one call.
+- The corner follows this Home Assistant setting. The TV app's own Fit choice (changed with the
+  remote) stays on the TV and is not read by Home Assistant.
+
 ### 📺 HDMI names (0.4.2)
 
 - **New:** a setting for TVs whose inputs are called `HDMI1`, not `HDMI 1`. Turn on *HDMI inputs
