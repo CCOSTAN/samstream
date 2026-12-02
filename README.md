@@ -22,8 +22,24 @@
 
 <table>
   <tr>
-    <th width="50%">⚡ Turn the TV on from Home Assistant</th>
-    <th width="50%">🍿 Open Netflix, the lights go cinema</th>
+    <th width="50%">📹 Any camera on the big screen</th>
+    <th width="50%">🚨 Full-screen messages, live</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="https://raw.githubusercontent.com/Mrslimon/samstream/main/docs/media/camera-stream.gif" width="400" alt="A door camera opened on the TV from Home Assistant"></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Mrslimon/samstream/main/docs/media/fullscreen-message.gif" width="360" alt="A full-screen message on the TV"></td>
+  </tr>
+  <tr>
+    <th>🪟 In a corner, over what you watch</th>
+    <th>🔔 Native Samsung notifications</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="https://raw.githubusercontent.com/Mrslimon/samstream/main/docs/media/corner-camera.jpg" width="400" alt="The door camera in a corner box over a playing video"></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Mrslimon/samstream/main/docs/media/native-notification.jpg" width="400" alt="A native TV notification with custom text"></td>
+  </tr>
+  <tr>
+    <th>⚡ Turn the TV on from Home Assistant</th>
+    <th>🍿 Open Netflix, the lights go cinema</th>
   </tr>
   <tr>
     <td align="center"><img src="https://raw.githubusercontent.com/Mrslimon/samstream/main/docs/media/turn-on.gif" width="400" alt="The TV waking from a Home Assistant dashboard"></td>
@@ -57,13 +73,24 @@ TV back to what you were watching when it is done.
 
 | | Samstream | [Samsung Smart TV](https://www.home-assistant.io/integrations/samsungtv/) (built in) | [SamsungTV Smart](https://github.com/ollo69/ha-samsungtv-smart) | [TheFab21 fork](https://github.com/TheFab21/ha-samsungtv-smart) |
 |---|:---:|:---:|:---:|:---:|
-| Power, volume, keys, launch apps | ✅ | ✅ | ✅ | ✅ |
-| Know which app is on screen; open YouTube and web links | ✅ | – | ✅ | ✅ (links partial) |
-| **Cameras on the TV:** full screen or in a [corner](#-in-a-corner-over-what-you-are-watching) over what you watch, with text on top | ✅ | – | – | – |
-| **Messages and notifications:** live-updated full-screen messages, native TV notifications, **return** to what was playing | ✅ | – | – | – |
-| **Touchpad**, and [playing or paused](#%EF%B8%8F-playing-or-paused-read-from-the-tv) read from the TV (supported models) | ✅ | – | – | – |
-| **Frame art** | list, show, upload, crop, mattes | – | on/off | list, upload, mattes, slideshow, brightness |
-| Home Assistant as the TV's local OCF (SmartThings) endpoint | ✅ | – | – | – |
+| Power, volume, mute, keys, app launching | ✅ | ✅ | ✅ | ✅ |
+| Know which app is on screen | ✅ (any app, also on slow TVs) | – | ✅ | ✅ |
+| Open web links and YouTube videos | ✅ | – | ✅ | partial |
+| Home Assistant as the TV's local OCF (SmartThings protocol) endpoint | ✅ | – | – | – |
+| Live **camera streams** on the TV, with sound | ✅ | – | – | – |
+| **Camera in a corner** while the app keeps playing ([details](#-in-a-corner-over-what-you-are-watching)): 4 corners, 3 sizes, over whatever is playing | ✅ | – | – | – |
+| Corner picture **fit, fill or stretch**, per TV or per call (new in 0.4.3) | ✅ | – | – | – |
+| **Text over the camera**, with its position and size | ✅ | – | – | – |
+| **Full-screen messages**, with text you can update live | ✅ | – | – | – |
+| Message **sound**: a chime from the media library or text-to-speech | ✅ | – | – | – |
+| **Native TV notification** with your own text | ✅ | – | – | – |
+| **Return** to what was playing afterwards: reopens the app and resumes it, or turns the TV off again if it was off | ✅ | – | – | – |
+| **Touchpad** / pointer control and an on-screen keyboard | ✅ | – | – | – |
+| **Playing / paused** state, read from the TV itself ([details](#%EF%B8%8F-playing-or-paused-read-from-the-tv)) | ✅ on [supported models](#%EF%B8%8F-playing-or-paused-read-from-the-tv) | – | – | – |
+| Real **inputs and HDMI names** as sources, and Picture / Sound mode selects (with local control) | ✅ | – | – | – |
+| **Frame art** from HA | list, show, upload, crop, mattes | – | on/off | list, upload, mattes, slideshow, brightness |
+| Signs and installs its own TV app from Home Assistant, with **per-user Samsung sign-in** | ✅ | – | – | – |
+| English and Arabic UI, right to left included | ✅ | – | – | – |
 
 <sub>✅ documented by the project · – not found in its documentation. Based on each project's own
 README or docs page, checked November 2026. Something out of date? Please open an issue.</sub>
