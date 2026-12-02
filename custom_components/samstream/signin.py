@@ -23,6 +23,10 @@ from .const import DOMAIN
 
 SIGN_IN_TIMEOUT = 600.0
 _DATA_KEY = f"{DOMAIN}_signins"
+# Wrong codes one address may try before it is turned away for a while.
+MAX_WRONG_CODES = 10
+WRONG_CODE_WINDOW = 60.0
+_MISSES_KEY = f"{DOMAIN}_signin_misses"
 
 
 @dataclass
@@ -45,9 +49,25 @@ def _pending(hass: HomeAssistant) -> dict[str, PendingSignIn]:
     return signins
 
 
+def _turned_away(hass: HomeAssistant, remote: str | None) -> bool:
+    """Tell whether `remote` has guessed wrong codes too often just now."""
+    misses: dict[str, list[float]] = hass.data.setdefault(_MISSES_KEY, {})
+    now = time.monotonic()
+    for address in list(misses):
+        misses[address] = [t for t in misses[address] if now - t < WRONG_CODE_WINDOW]
+        if not misses[address]:
+            del misses[address]
+    return len(misses.get(remote or "", ())) >= MAX_WRONG_CODES
+
+
+def _note_wrong_code(hass: HomeAssistant, remote: str | None) -> None:
+    misses: dict[str, list[float]] = hass.data.setdefault(_MISSES_KEY, {})
+    misses.setdefault(remote or "", []).append(time.monotonic())
+
+
 def start_sign_in(hass: HomeAssistant) -> PendingSignIn:
     """Register a new sign-in with a fresh one-time code."""
-    pending = PendingSignIn(code=secrets.token_hex(4))
+    pending = PendingSignIn(code=secrets.token_hex(8))
     _pending(hass)[pending.code] = pending
     return pending
 
@@ -78,16 +98,23 @@ class SamstreamSignInView(HomeAssistantView):
 
     async def get(self, request: web.Request, code: str) -> web.Response:
         """Return the Samsung sign-in URL for this code."""
-        pending = _pending(request.app[KEY_HASS]).get(code)
+        hass = request.app[KEY_HASS]
+        if _turned_away(hass, request.remote):
+            return self.json_message("Too many tries", HTTPStatus.TOO_MANY_REQUESTS)
+        pending = _pending(hass).get(code)
         if pending is None:
+            _note_wrong_code(hass, request.remote)
             return self.json_message("Unknown or expired code", HTTPStatus.NOT_FOUND)
         return self.json({"sign_in_url": sign_in_url(pending.state)})
 
     async def post(self, request: web.Request, code: str) -> web.Response:
         """Accept the callback body the helper caught on localhost."""
         hass = request.app[KEY_HASS]
+        if _turned_away(hass, request.remote):
+            return self.json_message("Too many tries", HTTPStatus.TOO_MANY_REQUESTS)
         pending = _pending(hass).pop(code, None)
         if pending is None or pending.callback.done():
+            _note_wrong_code(hass, request.remote)
             return self.json_message("Unknown or expired code", HTTPStatus.NOT_FOUND)
         try:
             data = await request.json()

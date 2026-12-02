@@ -210,6 +210,21 @@ async def test_sign_in_timeout_then_retry(
     hass.config_entries.options.async_abort(result["flow_id"])
 
 
+async def test_view_turns_away_an_address_that_keeps_guessing(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    hass_client_no_auth: ClientSessionGenerator,
+) -> None:
+    client = await hass_client_no_auth()
+    for guess in range(10):
+        assert (await client.get(f"/api/samstream/signin/wrong{guess}")).status == 404
+
+    assert (await client.get("/api/samstream/signin/wrong10")).status == 429
+    assert (
+        await client.post("/api/samstream/signin/wrong10", json={"body": "x"})
+    ).status == 429
+
+
 async def test_view_rejects_unknown_and_bad_requests(
     hass: HomeAssistant,
     setup_entry: MockConfigEntry,

@@ -2,6 +2,16 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.1 (2026-12-02)
+
+A small security release after a review of the integration. Nothing else changes.
+
+- **Sign in with Samsung:** the one-time code is now 16 characters instead of 8, and an address
+  that guesses ten wrong codes in a minute is turned away for a while. The code was already
+  short-lived and only works on your own network.
+
+**After updating, restart Home Assistant.** The TV app stays at 0.16.0.
+
 ## 0.4.0 (2026-12-02)
 
 The stable release of everything tested in the 0.4.0 betas, plus fixes from the reports on them.
