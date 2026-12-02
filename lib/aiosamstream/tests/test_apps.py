@@ -1,5 +1,7 @@
 """App status, discovery, foreground detection, launch and close."""
 
+import asyncio
+import time
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -235,3 +237,54 @@ async def test_slow_tv_is_not_swept_in_full_on_every_poll() -> None:
         clock["now"] += 40  # long enough: everything again
         assert await tv.foreground_app(ids) is None
         assert rest.rest_app_status.await_count == 1 + 9
+
+
+def slow_rest(delay: float) -> MagicMock:
+    """REST stub whose every answer takes `delay` seconds (nothing on screen)."""
+    rest = MagicMock()
+
+    async def status(app_id: str) -> Any:
+        await asyncio.sleep(delay)
+        return {"id": app_id, "name": app_id, "running": False, "visible": False}
+
+    rest.rest_app_status = AsyncMock(side_effect=status)
+    return rest
+
+
+async def test_foreground_app_gives_up_when_its_budget_runs_out() -> None:
+    ids = [f"app{n}" for n in range(60)]
+    rest = slow_rest(0.02)
+    tv = tv_with(rest)
+
+    started = time.monotonic()
+    foreground = await tv.foreground_app(ids, budget=0.1)
+
+    assert foreground is None
+    assert time.monotonic() - started < 0.5
+    assert 0 < rest.rest_app_status.await_count < 60
+    assert tv._swept_at is None  # noqa: SLF001 - an unfinished look is not a sweep
+    assert not tv._sweeping  # noqa: SLF001
+
+
+async def test_foreground_app_budget_without_any_answer_is_an_error() -> None:
+    tv = tv_with(slow_rest(1.0))
+
+    with pytest.raises(SamstreamConnectionError):
+        await tv.foreground_app(["app1", "app2"], budget=0.05)
+
+
+async def test_foreground_app_leaves_the_full_sweep_to_the_one_running() -> None:
+    ids = [f"app{n}" for n in range(9)]
+    rest = slow_rest(0.02)
+    tv = tv_with(rest)
+
+    background = asyncio.create_task(tv.foreground_app(ids))
+    await asyncio.sleep(0.01)  # the poll's sweep is under way
+    assert tv._sweeping  # noqa: SLF001
+    asked = rest.rest_app_status.await_count
+
+    assert await tv.foreground_app(ids, budget=1.0) is None
+    # Only the first-app probe is added, not a second sweep of all nine.
+    assert rest.rest_app_status.await_count - asked < 9
+    assert await background is None
+    assert not tv._sweeping  # noqa: SLF001

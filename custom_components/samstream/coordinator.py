@@ -46,6 +46,9 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+# How long a camera or message waits to learn which app is on screen.
+FOREGROUND_BUDGET_SECONDS = 6.0
+
 
 @dataclass(frozen=True)
 class SamstreamState:
@@ -339,12 +342,17 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             self.async_update_listeners()
 
     async def async_current_app(self) -> str | None:
-        """App on screen right now (fresh check); None for home or Live TV."""
-        status = await self._async_foreground(self.data)
+        """App on screen right now (fresh check); None for home or Live TV.
+
+        Someone is waiting on this (a camera, a message): on a slow TV with many
+        apps it gives up after FOREGROUND_BUDGET_SECONDS rather than asking about
+        every one, as the poll does.
+        """
+        status = await self._async_foreground(self.data, FOREGROUND_BUDGET_SECONDS)
         return status.app_id if status is not None else None
 
     async def _async_foreground(
-        self, previous: SamstreamState | None
+        self, previous: SamstreamState | None, budget: float | None = None
     ) -> AppStatus | None:
         """App on screen: re-check the last one first (one request while it stays)."""
         last = previous.app_id if previous else None
@@ -354,7 +362,9 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
                 return status
         # Samstream's own app first: it is what a camera or message just opened,
         # and on a slow TV with many apps looking at the rest takes a minute.
-        return await self.tv.foreground_app(self.apps, first=(SAMSTREAM_APP_ID,))
+        return await self.tv.foreground_app(
+            self.apps, first=(SAMSTREAM_APP_ID,), budget=budget
+        )
 
     async def _async_scan_apps(self) -> None:
         """Find installed apps: on first contact, then every APP_SCAN_INTERVAL.

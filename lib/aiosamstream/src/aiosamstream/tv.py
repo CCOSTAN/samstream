@@ -99,6 +99,7 @@ class SamsungTV:
         self._running_apps: set[str] = set()
         self._swept_at: float | None = None
         self._sweep_slow = False
+        self._sweeping = False
 
     @property
     def token(self) -> str | None:
@@ -155,7 +156,11 @@ class SamsungTV:
         return [r for r in results if isinstance(r, AppStatus)]
 
     async def foreground_app(
-        self, app_ids: Iterable[str], *, first: Iterable[str] = ()
+        self,
+        app_ids: Iterable[str],
+        *,
+        first: Iterable[str] = (),
+        budget: float | None = None,
     ) -> AppStatus | None:
         """Return the app on screen among `app_ids`; None for home or live TV.
 
@@ -163,6 +168,11 @@ class SamsungTV:
         the first app on screen instead of waiting for every answer. On a slow
         TV with many apps the others are only swept now and then (see
         `SLOW_SWEEP_SECONDS`).
+
+        With a `budget` (seconds) the search gives up when it runs out and says
+        None, as for home: a camera or message waiting on the answer must not
+        wait a minute for the TV to be asked about every app. The search also
+        leaves the full sweep to the one already running, if any.
         """
         wanted = list(dict.fromkeys(app_ids))
         priority = [i for i in dict.fromkeys(first) if i in wanted]
@@ -170,24 +180,46 @@ class SamsungTV:
         running = [i for i in wanted if i in self._running_apps and i not in asked]
         asked.update(running)
         rest = [i for i in wanted if i not in asked]
-        sweep = rest and (
-            not self._sweep_slow
-            or self._swept_at is None
-            or time.monotonic() - self._swept_at >= FULL_SWEEP_WAIT
+        sweep = (
+            rest
+            and not self._sweeping
+            and (
+                not self._sweep_slow
+                or self._swept_at is None
+                or time.monotonic() - self._swept_at >= FULL_SWEEP_WAIT
+            )
         )
         answers = _Answers()
-        for group in (priority, running):
-            if (found := await self._probe(group, answers)) is not None:
-                return found
-        if sweep:
-            started = time.monotonic()
-            if (found := await self._probe(rest, answers)) is not None:
-                return found
-            self._swept_at = time.monotonic()
-            self._sweep_slow = self._swept_at - started > SLOW_SWEEP_SECONDS
+        try:
+            async with asyncio.timeout(budget):
+                for group in (priority, running):
+                    if (found := await self._probe(group, answers)) is not None:
+                        return found
+                if sweep:
+                    found = await self._sweep(rest, answers)
+                    if found is not None:
+                        return found
+        except TimeoutError:
+            if not answers.answered:
+                msg = f"{self.host} did not answer about its apps in {budget} s"
+                raise SamstreamConnectionError(msg) from None
+            return None  # asked as far as the budget reached
         if answers.failed and not answers.answered:
             msg = f"Cannot read apps from {self.host}"
             raise SamstreamConnectionError(msg) from answers.error
+        return None
+
+    async def _sweep(self, app_ids: list[str], answers: _Answers) -> AppStatus | None:
+        """Ask about every app that was not running; note how long that took."""
+        self._sweeping = True
+        started = time.monotonic()
+        try:
+            if (found := await self._probe(app_ids, answers)) is not None:
+                return found
+        finally:
+            self._sweeping = False
+        self._swept_at = time.monotonic()
+        self._sweep_slow = self._swept_at - started > SLOW_SWEEP_SECONDS
         return None
 
     async def _probe(self, app_ids: list[str], answers: _Answers) -> AppStatus | None:
