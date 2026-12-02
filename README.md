@@ -57,19 +57,13 @@ TV back to what you were watching when it is done.
 
 | | Samstream | [Samsung Smart TV](https://www.home-assistant.io/integrations/samsungtv/) (built in) | [SamsungTV Smart](https://github.com/ollo69/ha-samsungtv-smart) | [TheFab21 fork](https://github.com/TheFab21/ha-samsungtv-smart) |
 |---|:---:|:---:|:---:|:---:|
-| Power, volume, keys, app launching | ✅ | ✅ | ✅ | ✅ |
-| Home Assistant as the TV's local OCF (SmartThings protocol) endpoint | ✅ | – | – | – |
-| Live **camera streams** on the TV | ✅ | – | – | – |
-| **Camera in a corner** while the app keeps playing ([details](#-in-a-corner-over-what-you-are-watching), new in 0.3.0) | ✅ | – | – | – |
-| **Text over the camera**, with its position and size | ✅ | – | – | – |
-| **Full-screen messages**, with text you can update live | ✅ | – | – | – |
-| **Native TV notification** with your own text | ✅ | – | – | – |
-| **Return** to what was playing afterwards | ✅ | – | – | – |
-| **Touchpad** / pointer control | ✅ | – | – | – |
-| Know which app is on screen | ✅ | – | ✅ | ✅ |
-| **Playing / paused** state, read from the TV itself ([details](#%EF%B8%8F-playing-or-paused-read-from-the-tv), new in 0.4.0b1) | ✅ on [supported models](#%EF%B8%8F-playing-or-paused-read-from-the-tv) | – | – | – |
-| Open web links and YouTube videos | ✅ | – | ✅ | partial |
-| Frame art from HA | list, show, upload, crop, mattes | – | on/off | list, upload, mattes, slideshow, brightness |
+| Power, volume, keys, launch apps | ✅ | ✅ | ✅ | ✅ |
+| Know which app is on screen; open YouTube and web links | ✅ | – | ✅ | ✅ (links partial) |
+| **Cameras on the TV:** full screen or in a [corner](#-in-a-corner-over-what-you-are-watching) over what you watch, with text on top | ✅ | – | – | – |
+| **Messages and notifications:** live-updated full-screen messages, native TV notifications, **return** to what was playing | ✅ | – | – | – |
+| **Touchpad**, and [playing or paused](#%EF%B8%8F-playing-or-paused-read-from-the-tv) read from the TV (supported models) | ✅ | – | – | – |
+| **Frame art** | list, show, upload, crop, mattes | – | on/off | list, upload, mattes, slideshow, brightness |
+| Home Assistant as the TV's local OCF (SmartThings) endpoint | ✅ | – | – | – |
 
 <sub>✅ documented by the project · – not found in its documentation. Based on each project's own
 README or docs page, checked November 2026. Something out of date? Please open an issue.</sub>
@@ -415,70 +409,50 @@ actions:
 
 ## Installation
 
-### Marketplace / HACS (recommended)
-
-Samstream is in the default store:
-
 [![Open Samstream in the store](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Mrslimon&repository=samstream&category=integration)
 
-1. Open **Settings → Marketplace** (Home Assistant 2026.11 or newer), or **HACS** on older
-   versions.
-2. Search for **Samstream** and select **Download**.
-3. Restart Home Assistant.
-4. **Settings → Devices & services → Add integration → Samstream.**
-
-If it doesn't show up in search, add it as a custom repository instead:
-
-1. Open the store's **⋮** menu (top right) → **Custom repositories**.
-2. Repository: `https://github.com/Mrslimon/samstream`, category **Integration**.
-3. Install **Samstream**, then continue with the steps above from the restart.
-
-### Manual
-
-1. Copy `custom_components/samstream` into your Home Assistant `config/custom_components/`
-   directory.
+1. **Settings → Marketplace** (Home Assistant 2026.11+) or **HACS**: search **Samstream**,
+   **Download**.
 2. Restart Home Assistant.
 3. **Settings → Devices & services → Add integration → Samstream.**
 
+Not in the search? Store **⋮ → Custom repositories**, add `https://github.com/Mrslimon/samstream`
+as an **Integration**, and install from there. Manual install: copy `custom_components/samstream`
+into `config/custom_components/`, then do steps 2 and 3.
+
+> **Already have the built-in *Samsung Smart TV* integration for this TV?** Disable it. Samstream
+> replaces it, and it is the usual cause of repeated "Allow?" popups on the TV.
+
 ## Supported devices
 
-Tested on a 2023 QN800C (Tizen 9) and a 2024 Samsung Frame (Tizen 9). Native notifications
-have been verified on the QN800C. TVs from 2019 on (Tizen 5.0+) should work; older models
-lack some features (notably local control/OCF, which needs the TV's SmartThings service) and
-fall back gracefully.
+- **Tested:** 2023 QN800C and 2024 Frame (Tizen 9). TVs from 2019 (Tizen 5+) should work.
+- **2017 and 2018 (Tizen 3 and 4):** supported since 0.4.0, not yet confirmed on hardware. They
+  have no .NET apps, so no native notifications or corner camera. 2016 and older: untested.
+- **Local control (OCF)** needs the TV's SmartThings service, which very old models lack. They
+  work with everything else.
 
-**2017 and 2018 TVs (Tizen 3.0 and 4.0)** are in beta from 0.4.0b1 and not yet confirmed on
-hardware. They need the certificate's device profile, which Home Assistant keeps from the Samsung
-sign-in (sign in again if you did so on an earlier version). 2017 TVs have no .NET apps, so they
-get no native notifications or corner camera. 2016 and older TVs are untested.
+On the TV you need:
 
-Requirements on the TV:
-
-- **Developer Mode**, so Home Assistant can install the signed TV app over `sdb`.
-- A free **Samsung account** sign-in (once per Home Assistant install), to issue the
-  certificate the TV app is signed with.
-- **Power On with Mobile** (Wake-on-LAN) turned on, if you want Home Assistant to wake a
-  sleeping TV.
+- **Developer Mode** (so Home Assistant can install the app).
+- A free **Samsung account** sign-in, once per Home Assistant.
+- **Power On with Mobile** (Wake-on-LAN), to wake a sleeping TV.
 
 ## Configuration
 
 Everything is set up through the UI; there is no YAML configuration.
 
-**Adding a TV** (config flow):
+**Adding a TV:**
 
-1. Enter the TV's IP (or let discovery find it).
-2. **Developer Mode:** Home Assistant checks whether it can install over `sdb`. If not, it
-   shows the exact Developer Mode screen to set, including the host IP to type in, split
-   into the four boxes the TV asks for, and reversed if your TV's menu language is
-   right-to-left.
-3. **Samsung sign-in:** sign in once with a Samsung account so Home Assistant can issue a
-   certificate; it covers every Samstream TV afterwards (valid a year, renewed with a
-   warning before expiry).
-4. The signed Samstream TV app installs automatically.
-5. **Local control (optional):** pair the TV for the local, push-based channel. Home
-   Assistant tries an on-screen PIN first; if it can't reach the TV directly (e.g. Home
-   Assistant in a container without host networking), it offers a small LAN helper to
-   download and run once from a computer on the TV's network instead.
+1. Enter the TV's IP (or pick it from discovery).
+2. **Developer Mode:** Home Assistant checks it can install over `sdb`. If not, it shows the
+   exact screen to set, with the IP split into the TV's four boxes (reversed for right-to-left
+   menus).
+3. **Samsung sign-in**, once: issues the certificate the TV app is signed with. It covers every
+   TV afterwards, lasts a year, and warns before it expires.
+4. The Samstream TV app installs by itself.
+5. **Local control (optional):** pair with an on-screen PIN. If Home Assistant cannot reach the
+   TV directly (a container without host networking), it offers a small helper to run once
+   from a computer on the TV's network.
 
 **Options** (Configure on an added TV), by section:
 
@@ -638,33 +612,43 @@ Samsung's TVs set some hard limits. Samstream works around what it can; these re
 
 ## Troubleshooting
 
-- **"The TV did not show the notification":** check the TV is on, open the Samstream app on it
-  once, and try again. If it still fails, press **Install Samstream app** on the device page.
-- **"Developer Mode needed" keeps showing up:** the host IP in the TV's Developer Mode
-  screen must exactly match Home Assistant's LAN address, and the TV needs a full restart
-  after you change it (see above). The repair card shown in HA spells out the exact IP and,
-  for right-to-left menus, the reversed digits to type.
-- **`install failed: 118` on a 2017 or 2018 TV:** use 0.4.0b1 or newer, then sign in with
-  Samsung again (**Configure → App signing**) and reinstall. If it still fails, the Home
-  Assistant log now holds the TV's install log: please attach it to an issue.
-- **App install fails after adding a new TV to an existing certificate:** the certificate
-  only covers TVs it was issued against; re-run **Configure → App signing → Sign in with
-  Samsung** to extend it to the new one.
-- **Local control won't connect / "not reachable":** Home Assistant must be reachable from
-  the TV on the local-control port (default `5684/tcp`). In Docker, publish that port or use
-  host networking; a **Repairs** entry names the exact fix for your install type (Container
-  vs. Core).
-- **Local control was working, then stopped:** open **Configure → Local control** again. A
-  TV that reverted to unowned (a factory/network reset, or it was re-added in SmartThings)
-  shows as disconnected rather than erroring; pair it again from there.
-- **Pairing fails with "no server Finished from the TV", and a power cycle does not fix it:**
-  the TV's own local-control security state can get stuck even while it reports no owner; a
-  plain restart does not always clear it. Add the TV in the SmartThings app, then remove it
-  again right away; that forces a real reset of this state that a power cycle does not. Try
-  pairing again afterward.
-- **A full diagnostics download** (Settings → Devices & services → Samstream → the TV → ⋮ →
-  Download diagnostics) has secrets removed and is the fastest way to attach useful detail to
-  a bug report.
+**The TV keeps asking "Allow?"**
+
+- A popup named `HomeAssistant` comes from Home Assistant's built-in *Samsung Smart TV*
+  integration, not Samstream (ours is `Home Assistant Samstream`). Samstream already does
+  everything it does, so remove it: **Settings → Devices & services → Samsung Smart TV →
+  ⋮ → Disable** (or Delete), then clear old `HomeAssistant` entries in the TV's *Device
+  Connection Manager*. Point any automation that used its `media_player` at Samstream's.
+
+**A camera or message is slow to open**
+
+- Slow only from the Home screen? Samstream has to find out which app is on screen, and a TV
+  with many apps answers slowly. Since 0.4.3 it waits at most 6 seconds.
+- A slow *current app* sensor: lower the check interval under **Configure → Network**.
+
+**Install and setup**
+
+- **"The TV did not show the notification":** turn the TV on, open the Samstream app once, try
+  again. Still failing: press **Install Samstream app** on the device page.
+- **"Developer Mode needed" keeps showing:** the host IP in the TV's Developer Mode screen
+  must match Home Assistant's LAN address exactly, and the TV needs a full restart after
+  changing it. The repair card spells out the IP, reversed for right-to-left menus.
+- **`install failed: 118`, or a newly added TV won't install:** sign in again under
+  **Configure → App signing → Sign in with Samsung**. A certificate only covers the TVs it was
+  issued for. On a 2017 or 2018 TV, if it still fails, attach the TV log from the Home Assistant
+  log to an issue.
+
+**Local control**
+
+- **Won't connect:** the TV must reach Home Assistant on `5684/tcp`. In Docker, publish that
+  port or use host networking; a **Repairs** entry names the fix.
+- **Worked, then stopped:** open **Configure → Local control** and pair again (the TV was reset
+  or re-added in SmartThings).
+- **"No server Finished from the TV", even after a power cycle:** add the TV in the SmartThings
+  app, remove it again right away, then pair again. That resets what a power cycle does not.
+
+**Reporting a bug:** attach **Download diagnostics** (Settings → Devices & services → Samstream →
+the TV → ⋮). Secrets are removed.
 
 ## Changelog
 
