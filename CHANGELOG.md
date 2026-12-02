@@ -4,11 +4,27 @@ Every release's section below is what Home Assistant shows in the update dialog.
 
 ## 0.4.2 (2026-12-02)
 
+0.4.1 and 0.4.2 came out together, so this lists both. If you update straight from 0.4.0, you
+get everything below.
+
+### 🔐 Security (from 0.4.1)
+
+- **Sign in with Samsung:** the one-time code is now 16 characters instead of 8, and an address
+  that guesses ten wrong codes in a minute is turned away for a while. The code was already
+  short-lived and only works on your own network.
+
+### 📺 HDMI names (new in 0.4.2)
+
 - **New:** a setting for TVs whose inputs are called `HDMI1`, not `HDMI 1`. Turn on *HDMI inputs
   without a space* under Configure → Network, and the source list and the dashboard card show
   `HDMI1` to `HDMI4`. Either spelling still works when you choose a source
-  ([#9](https://github.com/Mrslimon/samstream/issues/9)). Without local control the TV does not
-  tell Samstream what it calls its inputs, which is why this is a setting.
+  ([#9](https://github.com/Mrslimon/samstream/issues/9)).
+- With **local control** on, the TV reports the exact names of its inputs itself, and no setting
+  is needed. Without local control the TV does not tell Samstream what it calls them, which is
+  why this is a setting.
+
+**Coming from 0.3.1 or earlier?** Read the 0.4.0 notes first: the media player is now `playing`
+or `paused` instead of `on` where the TV can tell, which may change your automations.
 
 **After updating, restart Home Assistant.** The TV app stays at 0.16.0.
 
