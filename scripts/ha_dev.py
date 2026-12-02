@@ -48,6 +48,12 @@ def load_env() -> dict[str, str]:
 
 ENV = load_env()
 CONTAINER = ENV.get("HA_CONTAINER", "homeassistant")
+# Git's own ssh.exe (first on the PATH when started from Git Bash) fails to start
+# in some sandboxes; the one Windows ships does not.
+WINDOWS_SSH = (
+    Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32/OpenSSH/ssh.exe"
+)
+SSH = str(WINDOWS_SSH) if WINDOWS_SSH.exists() else "ssh"
 
 
 def ssh(
@@ -55,7 +61,7 @@ def ssh(
 ) -> subprocess.CompletedProcess[bytes]:
     key = os.path.expanduser(ENV["SSH_KEY"])
     command = [
-        "ssh",
+        SSH,
         "-i",
         key,
         "-o",
