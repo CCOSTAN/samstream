@@ -1,0 +1,74 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please check the [Troubleshooting](https://github.com/Mrslimon/samstream#troubleshooting) section first.
+        Remove tokens, PINs and account details from anything you paste.
+  - type: input
+    id: tv
+    attributes:
+      label: TV model and year
+      placeholder: "QE65Q7FAM, 2017"
+    validations:
+      required: true
+  - type: dropdown
+    id: tizen
+    attributes:
+      label: Tizen version
+      options:
+        - Not sure
+        - Tizen 3 (2017)
+        - Tizen 4 (2018)
+        - Tizen 5 (2019)
+        - Tizen 6 (2021)
+        - Tizen 7 (2022)
+        - Tizen 8 (2023)
+        - Tizen 9 (2024+)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Samstream version
+      placeholder: "0.4.3"
+    validations:
+      required: true
+  - type: input
+    id: ha
+    attributes:
+      label: Home Assistant version
+      placeholder: "2026.11.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it
+      options:
+        - HACS
+        - Manual copy
+        - Other
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: And what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Call the action ...
+        2. ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Home Assistant log lines around the failure (Settings, System, Logs). Enable debug logging for `custom_components.samstream` if you can.
+      render: text
