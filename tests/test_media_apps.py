@@ -90,6 +90,24 @@ async def test_select_source_launches_app(
     assert hass.states.get(TV).attributes["source"] == "YouTube"
 
 
+@pytest.mark.parametrize(
+    ("source", "key"),
+    [("HDMI1", "KEY_HDMI1"), ("hdmi 2", "KEY_HDMI2"), ("live tv", "KEY_TV")],
+)
+@pytest.mark.usefixtures("setup_entry")
+async def test_select_input_ignores_spacing_and_case(
+    hass: HomeAssistant, mock_tv: MagicMock, source: str, key: str
+) -> None:
+    """A TV that calls its input "HDMI1" must work as well as "HDMI 1"."""
+    await hass.services.async_call(
+        "media_player",
+        "select_source",
+        {ATTR_ENTITY_ID: TV, ATTR_INPUT_SOURCE: source},
+        blocking=True,
+    )
+    mock_tv.send_keys.assert_awaited_once_with([key])
+
+
 @pytest.mark.usefixtures("setup_entry")
 async def test_select_home_presses_home(
     hass: HomeAssistant, mock_tv: MagicMock

@@ -2,16 +2,66 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
-## Unreleased
+## 0.4.0 (2026-12-02)
 
-- **Pairing token:** a new token from the TV is now saved. This may stop the TV asking for
-  permission again after a Home Assistant restart.
-- **Faster status:** after a camera, message or media file opens full screen, the media player
-  shows Samstream at once instead of at the next status check. Leaving it shows the previous
-  app (or none) just as quickly.
-- **Debug log:** with debug logging on, it shows how long each step of opening a camera takes.
-  The TV's pairing token is now hidden in the log; earlier versions wrote it there, so remove it
-  before sharing an older log.
+The stable release of everything tested in the 0.4.0 betas, plus fixes from the reports on them.
+Thank you to everyone who tried a beta and sent logs.
+
+**Check your automations:** where the TV can tell, the media player is now `playing` or `paused`
+instead of `on`. A condition such as `state: "on"` should become "not `off`". A trigger
+`to: "on"`, or the *turned on* device trigger, will not fire when the TV wakes straight into
+playback: trigger on `from: "off"` instead.
+
+### ⏯️ Playing or paused
+
+- The media player shows `playing` or `paused`, read from the TV's video decoder, including a
+  pause made with the TV's own remote. It follows the TV about a second or two after the picture
+  changes. In testing, that short delay was a help: a light that follows `playing` and `paused`
+  did not flicker with every press of the remote.
+- A video preview on a thumbnail (YouTube, for example) counts as `playing`, because the TV is
+  playing it. The Home screen reads `on`.
+- Known on a QE55Q64D and a QN800C; other TVs behave as before. Idea and first probe by
+  [@Blacksuite](https://github.com/Blacksuite) ([#3](https://github.com/Mrslimon/samstream/pull/3)).
+
+### 📹 Cameras
+
+- A camera opened full screen plays its sound, where the camera has any (a corner camera stays
+  silent). Switch it off under Configure → Cameras → Camera sound. Confirmed on a real TV by a
+  reporter ([#7](https://github.com/Mrslimon/samstream/issues/7)).
+- The first picture arrives sooner, and opening a camera asks the TV what is on screen once.
+- **Fixed:** on a TV with many apps that answers slowly, opening a camera or reading the current
+  app could take ten seconds or more, because Home Assistant asked about every installed app one
+  after another (a minute and a half in one log) and the launch waited in the same queue. It now
+  asks about Samstream's own app first, stops at the first app on screen, and on a slow TV checks
+  only the apps that were running last time, with a full look every 30 seconds.
+- **Fixed:** some 2021 TVs started the app but the action failed, because the TV's reply could
+  not be read. Thanks [@Apertur3](https://github.com/Apertur3) for the fix
+  ([#8](https://github.com/Mrslimon/samstream/pull/8)).
+
+### 📺 Inputs and older TVs
+
+- **Fixed:** choosing a source now accepts "HDMI1", "hdmi 1" and "HDMI 1" alike, so a TV that
+  names its inputs without a space works ([#9](https://github.com/Mrslimon/samstream/issues/9)).
+- **2017 and 2018 TVs (beta):** the certificate's device profile is installed before the app,
+  which TVs on Tizen 4.0 and older need (the likely cause of `install failed: 118`), and 2017 TVs
+  get their theme colors. Not yet confirmed on a real 2017 or 2018 TV; please report what you see
+  in [#6](https://github.com/Mrslimon/samstream/issues/6). These TVs have no .NET apps, so native
+  notifications and the corner camera are not available there.
+- A refused install writes the TV's own install log to the Home Assistant log.
+
+### 🔑 Pairing token
+
+- A new token from the TV is now saved. This may stop the TV asking for permission again after a
+  Home Assistant restart.
+- The token is hidden in the log. Earlier versions wrote it there with debug logging on, so
+  remove it from any older log before sharing it.
+- With debug logging on, the log shows how long each step of opening a camera takes.
+
+**Signed in with Samsung before 0.4.0 on a TV from 2018 or earlier?** Open Samstream → Configure →
+App signing, sign in again, then press **Install Samstream app**.
+
+**After updating, restart Home Assistant.** The TV app stays at 0.16.0; with *auto-update* on it
+updates itself, otherwise accept the *Samstream TV app* update.
 
 ## 0.4.0b3 (2026-11-29)
 

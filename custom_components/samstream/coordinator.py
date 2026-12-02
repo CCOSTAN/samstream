@@ -352,7 +352,9 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
             status = await self.tv.app_status(last)
             if status is not None and status.visible:
                 return status
-        return await self.tv.foreground_app(self.apps)
+        # Samstream's own app first: it is what a camera or message just opened,
+        # and on a slow TV with many apps looking at the rest takes a minute.
+        return await self.tv.foreground_app(self.apps, first=(SAMSTREAM_APP_ID,))
 
     async def _async_scan_apps(self) -> None:
         """Find installed apps: on first contact, then every APP_SCAN_INTERVAL.

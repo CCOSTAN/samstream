@@ -188,3 +188,50 @@ def test_parse_app_list() -> None:
 
 def test_parse_app_list_empty() -> None:
     assert parse_app_list("get app list...\napps count: 0\n") == []
+
+
+async def test_foreground_app_stops_at_the_first_visible_app() -> None:
+    ids = [f"app{n}" for n in range(12)]
+    rest = rest_answering({"app1": {**NETFLIX, "id": "app1"}})
+    tv = tv_with(rest)
+
+    foreground = await tv.foreground_app(ids)
+
+    assert foreground is not None
+    assert foreground.app_id == "app1"
+    # The first group of three answers; the other nine are never asked.
+    assert rest.rest_app_status.await_count == 3
+
+
+async def test_foreground_app_asks_the_given_app_first() -> None:
+    ids = [f"app{n}" for n in range(12)]
+    rest = rest_answering({"app11": {**NETFLIX, "id": "app11"}})
+    tv = tv_with(rest)
+
+    foreground = await tv.foreground_app(ids, first=["app11"])
+
+    assert foreground is not None
+    assert foreground.app_id == "app11"
+    assert rest.rest_app_status.await_count == 1
+
+
+async def test_slow_tv_is_not_swept_in_full_on_every_poll() -> None:
+    ids = [f"app{n}" for n in range(9)]
+    rest = rest_answering({"app2": {**YOUTUBE, "id": "app2"}})
+    tv = tv_with(rest)
+    clock = {"now": 1000.0}
+    with (
+        patch("aiosamstream.tv.time.monotonic", lambda: clock["now"]),
+        patch("aiosamstream.tv.SLOW_SWEEP_SECONDS", -1.0),
+    ):
+        assert await tv.foreground_app(ids) is None  # full sweep, counts as slow
+        assert rest.rest_app_status.await_count == 9
+        rest.rest_app_status.reset_mock()
+
+        clock["now"] += 10  # too soon: only the app that was running
+        assert await tv.foreground_app(ids) is None
+        assert rest.rest_app_status.await_count == 1
+
+        clock["now"] += 40  # long enough: everything again
+        assert await tv.foreground_app(ids) is None
+        assert rest.rest_app_status.await_count == 1 + 9

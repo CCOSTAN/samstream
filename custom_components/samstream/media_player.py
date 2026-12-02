@@ -482,16 +482,19 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
     async def async_select_source(self, source: str) -> None:
         """Launch the app with this name; switch input by id (local control) or key."""
         ocf, device = self.coordinator.data.ocf, self.coordinator.ocf_device
+        wanted = _source_match(source)
         if ocf is not None and device is not None and source != SOURCE_HOME:
             for source_id, name in ocf.input_sources:
-                if name == source:
+                if name == source or _source_match(name) == wanted:
                     await self._async_call(_sent(device.select_input(source_id)))
                     return
-        if key := SOURCE_KEYS.get(source):
-            await self._async_call(self.coordinator.tv.send_keys([key]))
-            return
+        for known, key in SOURCE_KEYS.items():
+            # "HDMI1" and "hdmi 1" are the same input: TVs spell it both ways.
+            if known == source or _source_match(known) == wanted:
+                await self._async_call(self.coordinator.tv.send_keys([key]))
+                return
         for app_id, name in self.coordinator.apps.items():
-            if name == source:
+            if name == source or _source_match(name) == wanted:
                 await self.async_launch_app(app_id)
                 return
         raise ServiceValidationError(
@@ -1511,6 +1514,11 @@ def _title_from(media_id: str) -> str:
     """File name without folders, query or extension, as a fallback title."""
     name = media_id.split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1]
     return name.rsplit(".", 1)[0] if "." in name else name
+
+
+def _source_match(name: str) -> str:
+    """Return a source name without case, spaces or punctuation, to compare."""
+    return "".join(ch for ch in name.casefold() if ch.isalnum())
 
 
 def source_key(source: str | None) -> str | None:

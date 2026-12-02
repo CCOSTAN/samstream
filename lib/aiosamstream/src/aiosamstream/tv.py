@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import time
 from collections.abc import Callable, Iterable, Sequence
 
 import aiohttp
@@ -44,12 +45,26 @@ KEY_DELAY = 0.3
 # The TV's REST server answers empty bodies when hit with many parallel requests.
 REST_CONCURRENCY = 3
 REST_RETRY_DELAY = 0.3
+# A full look at every installed app that took longer than this (a TV that
+# answers in over a second, with dozens of apps) is not repeated on every poll:
+# it queues the launch and key requests behind it. Apps that were running the
+# last time are still checked each time, and the rest after FULL_SWEEP_WAIT.
+SLOW_SWEEP_SECONDS = 5.0
+FULL_SWEEP_WAIT = 30.0
 
 _CONNECTION_ERRORS = (ConnectionFailure, OSError, WebSocketException, TimeoutError)
 
 
 # A long press of Power: how a Frame's remote turns it fully off.
 FULL_OFF_HOLD_SECONDS = 3.0
+
+
+class _Answers:
+    """What the TV said while looking for the app on screen."""
+
+    answered = 0
+    failed = 0
+    error: BaseException | None = None
 
 
 class SamsungTV:
@@ -80,6 +95,10 @@ class SamsungTV:
         self._remote: SamsungTVWSAsyncRemote | None = None
         self._remote_lock = asyncio.Lock()
         self._rest_slots = asyncio.Semaphore(REST_CONCURRENCY)
+        # Apps the TV last called running: the one on screen is always among them.
+        self._running_apps: set[str] = set()
+        self._swept_at: float | None = None
+        self._sweep_slow = False
 
     @property
     def token(self) -> str | None:
@@ -111,8 +130,14 @@ class SamsungTV:
                     msg = f"Cannot reach {self.host}:{REST_PORT}"
                     raise SamstreamConnectionError(msg) from err
         if not isinstance(data, dict) or "id" not in data:
+            self._running_apps.discard(app_id)
             return None  # {"code": 404, ...}
-        return AppStatus.from_api(app_id, data)
+        status = AppStatus.from_api(app_id, data)
+        if status.running:
+            self._running_apps.add(app_id)
+        else:
+            self._running_apps.discard(app_id)
+        return status
 
     async def installed_apps(self, app_ids: Iterable[str]) -> list[AppStatus]:
         """Return which of `app_ids` are installed (a few requests at a time).
@@ -129,11 +154,60 @@ class SamsungTV:
             raise SamstreamConnectionError(msg) from results[0]  # type: ignore[misc]
         return [r for r in results if isinstance(r, AppStatus)]
 
-    async def foreground_app(self, app_ids: Iterable[str]) -> AppStatus | None:
-        """Return the app on screen among `app_ids`; None for home or live TV."""
-        for status in await self.installed_apps(app_ids):
-            if status.visible:
-                return status
+    async def foreground_app(
+        self, app_ids: Iterable[str], *, first: Iterable[str] = ()
+    ) -> AppStatus | None:
+        """Return the app on screen among `app_ids`; None for home or live TV.
+
+        Apps in `first` are asked about before the rest, and the search ends at
+        the first app on screen instead of waiting for every answer. On a slow
+        TV with many apps the others are only swept now and then (see
+        `SLOW_SWEEP_SECONDS`).
+        """
+        wanted = list(dict.fromkeys(app_ids))
+        priority = [i for i in dict.fromkeys(first) if i in wanted]
+        asked = set(priority)
+        running = [i for i in wanted if i in self._running_apps and i not in asked]
+        asked.update(running)
+        rest = [i for i in wanted if i not in asked]
+        sweep = rest and (
+            not self._sweep_slow
+            or self._swept_at is None
+            or time.monotonic() - self._swept_at >= FULL_SWEEP_WAIT
+        )
+        answers = _Answers()
+        for group in (priority, running):
+            if (found := await self._probe(group, answers)) is not None:
+                return found
+        if sweep:
+            started = time.monotonic()
+            if (found := await self._probe(rest, answers)) is not None:
+                return found
+            self._swept_at = time.monotonic()
+            self._sweep_slow = self._swept_at - started > SLOW_SWEEP_SECONDS
+        if answers.failed and not answers.answered:
+            msg = f"Cannot read apps from {self.host}"
+            raise SamstreamConnectionError(msg) from answers.error
+        return None
+
+    async def _probe(self, app_ids: list[str], answers: _Answers) -> AppStatus | None:
+        """Ask a few apps at a time; stop at the first one on screen."""
+        for start in range(0, len(app_ids), REST_CONCURRENCY):
+            results = await asyncio.gather(
+                *(
+                    self.app_status(i)
+                    for i in app_ids[start : start + REST_CONCURRENCY]
+                ),
+                return_exceptions=True,
+            )
+            for result in results:
+                if isinstance(result, BaseException):
+                    answers.failed += 1
+                    answers.error = result
+                    continue
+                answers.answered += 1  # an app, or None: not installed
+                if result is not None and result.visible:
+                    return result
         return None
 
     async def launch_app(self, app_id: str, *, meta_tag: str | None = None) -> None:
