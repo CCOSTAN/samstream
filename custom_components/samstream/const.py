@@ -89,6 +89,9 @@ NOTIFIER_RETRY: Final = timedelta(seconds=30)
 NOTIFIER_RETRY_MAX: Final = timedelta(minutes=10)
 # The TV's Home screen, as local control names it.
 TV_HOME_APP: Final = "com.samsung.tv.csfs"
+# Samsung TV Plus, the live-TV layer behind Home: where a Frame went when a picture
+# card opened over Home.
+TV_PLUS_APP: Final = "3202405035480"
 # Installed apps rarely change; rescanning ~18 known IDs takes about 0.5 s.
 APP_SCAN_INTERVAL: Final = timedelta(minutes=30)
 # Samsung certificates last a year; warn (and renew on sign-in) this early.
@@ -102,6 +105,35 @@ CORNERS: Final = ("top_left", "top_right", "bottom_left", "bottom_right")
 CORNER_SIZES: Final = ("small", "medium", "large")
 # How the camera fills the corner box (the TV app's Fit / Fill / Stretch).
 CORNER_FITS: Final = ("contain", "cover", "fill")
+# The pictures `show_notification` can put beside the text: the file names under
+# tv-app/notifier-dotnet/res/icons (without `.png`). The first is the default. Keep it
+# in step with that folder, services.yaml and the selector texts; a test checks all
+# of them. No name may contain `/`, `\`, `.` or `:`, which the notifier refuses.
+NOTIFICATION_ICONS: Final = (
+    "samstream",
+    "rocket",
+    "camera",
+    "leak",
+    "door",
+    "window",
+    "washer",
+    "doorbell",
+    "motion",
+    "smoke",
+    "fire",
+    "bell",
+    "warning",
+    "info",
+    "bulb",
+    "thermometer",
+    "package",
+    "kitchen",
+    "car",
+)
+# `show_notification`'s picture: the notification's own small thumbnail, or a box
+# of the corner camera's sizes drawn by the notifier, in a corner or the middle.
+NOTIFICATION_IMAGE_SIZES: Final = ("thumbnail", *CORNER_SIZES)
+NOTIFICATION_IMAGE_POSITIONS: Final = (*CORNERS, "center")
 # The former play_stream `tv_corner` field, still accepted from automations.
 TV_CORNERS: Final = ("off", "on", *CORNERS)
 # Text over a camera, in the corner and full screen.

@@ -303,11 +303,11 @@ async def test_open_url_youtube_and_web(
 
 
 @pytest.mark.usefixtures("setup_entry")
-async def test_developer_host_disabled_by_default(hass: HomeAssistant) -> None:
+async def test_developer_host_is_enabled_by_default(hass: HomeAssistant) -> None:
     entry = er.async_get(hass).async_get(DEV_HOST)
     assert entry is not None
-    assert entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
-    assert hass.states.get(DEV_HOST) is None
+    assert entry.disabled_by is None
+    assert hass.states.get(DEV_HOST) is not None
 
 
 async def test_old_remote_entity_is_removed(

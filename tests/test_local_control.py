@@ -488,10 +488,23 @@ async def test_entities_follow_the_tv(
     _report(ocf_entry, {ocf_state.MOTION: {"motion": "active"}})
     await hass.async_block_till_done()
     assert hass.states.get(motion).state == "on"
-    # No battery reported: the sensor stays unavailable rather than wrong.
-    assert hass.states.get(_entity(hass, "sensor", "remote_battery")).state == (
-        "unavailable"
+    # The remote battery is created disabled: tested TVs did not answer it.
+    battery = er.async_get(hass).async_get(_entity(hass, "sensor", "remote_battery"))
+    assert battery is not None
+    assert battery.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    # The Wi-Fi signal is on by default and follows the TV's device log.
+    wifi = _entity(hass, "sensor", "wifi_signal")
+    assert er.async_get(hass).async_get(wifi).disabled_by is None
+    _report(
+        ocf_entry,
+        {
+            ocf_state.CONNECTION_INFO: {
+                "x.com.samsung.devicelog.connectioninfo": {"ap_rssi": -61}
+            }
+        },
     )
+    await hass.async_block_till_done()
+    assert hass.states.get(wifi).state == "-61"
     # The TV says an app is in front: the current app follows it, no channel.
     assert hass.states.get(_entity(hass, "sensor", "current_app")).state == "YouTube"
     assert hass.states.get(_entity(hass, "sensor", "channel")).state == "unknown"
@@ -517,6 +530,41 @@ async def test_entities_follow_the_tv(
     )
     await hass.async_block_till_done()
     assert hass.states.get(_entity(hass, "sensor", "current_app")).state == "Smart Hub"
+
+
+async def test_energy_saving_setting_kept_while_tv_is_off(
+    hass: HomeAssistant, ocf_entry: MockConfigEntry, mock_tv: MagicMock
+) -> None:
+    """A setting the TV reports in standby still shows; what is on screen does not."""
+    coordinator = ocf_entry.runtime_data.coordinator
+    _report(ocf_entry, REPORT)
+    await hass.async_block_till_done()
+    energy = _entity(hass, "binary_sensor", "energy_saving")
+    picture = _entity(hass, "select", "picture_mode")
+    assert hass.states.get(energy).state == "on"
+
+    mock_tv.device_info.return_value = replace(TV_INFO, power_on=False)
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert coordinator.data.is_on is False
+    assert hass.states.get(picture).state == "unavailable"
+    assert hass.states.get(energy).state == "on"
+
+    # Changed in standby: shown at the next poll (pushes are ignored while off).
+    _report(ocf_entry, {ocf_state.ENERGY: {"energySavingOperation": False}})
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(energy).state == "off"
+
+    # No word from the TV for longer than OCF_FRESH: unknown again.
+    device = coordinator.ocf_device
+    assert device is not None
+    assert device.last_seen is not None
+    clock = "custom_components.samstream.coordinator.time.monotonic"
+    with patch(clock, return_value=device.last_seen + OCF_FRESH.total_seconds() + 1):
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        assert hass.states.get(energy).state == "unavailable"
 
 
 async def test_quiet_connected_tv_stays_live(

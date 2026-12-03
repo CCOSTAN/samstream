@@ -21,9 +21,12 @@ ROOT = Path(__file__).resolve().parent.parent
 PROJECT = ROOT / "tv-app" / "notifier-dotnet"
 BUILT = PROJECT / "bin" / "Release" / "tizen40" / "org.samstream.notifier-1.0.0.tpk"
 TARGET = ROOT / "custom_components" / "samstream" / "bundled" / "notifier.tpk"
-# Signatures from a local profile, symbols and keys never ship.
+# Signatures from a local profile, symbols and keys never ship, nor does any
+# hidden file or folder (tools drop their own state, such as .swarm, into the
+# folder they run in, and it would end up on the TV).
 LEFT_OUT = re.compile(
     r"(^|/)(author-signature\.xml|signature\d+\.xml|shared\.key|[^/]+\.pdb)$"
+    r"|(^|/)\.[^/]*(/|$)"
 )
 
 

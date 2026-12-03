@@ -219,6 +219,75 @@ show_notification:
       example: "The laundry is done"
       selector:
         text:
+    icon:
+      selector:
+        select:
+          translation_key: notification_icon
+          options:
+            - samstream
+            - rocket
+            - camera
+            - leak
+            - door
+            - window
+            - washer
+            - doorbell
+            - motion
+            - smoke
+            - fire
+            - bell
+            - warning
+            - info
+            - bulb
+            - thermometer
+            - package
+            - kitchen
+            - car
+    image:
+      example: "http://homeassistant.local:8123/local/front-door.jpg"
+      selector:
+        text:
+          type: url
+    image_size:
+      default: thumbnail
+      selector:
+        select:
+          translation_key: notification_image_size
+          options:
+            - thumbnail
+            - small
+            - medium
+            - large
+    image_position:
+      selector:
+        select:
+          translation_key: image_position
+          options:
+            - top_left
+            - top_right
+            - bottom_left
+            - bottom_right
+            - center
+    image_fit:
+      selector:
+        select:
+          translation_key: corner_fit
+          options:
+            - contain
+            - cover
+            - fill
+    chime:
+      default: true
+      selector:
+        boolean:
+    duration:
+      example: 20
+      selector:
+        number:
+          min: 1
+          max: 3600
+          unit_of_measurement: s
+          mode: box
 
 send_keys:
   target:
@@ -346,6 +415,12 @@ open_url:
       example: "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
       selector:
         text:
+
+refresh_settings:
+  target:
+    entity:
+      integration: samstream
+      domain: media_player
 
 local_control_request:
   target:

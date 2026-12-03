@@ -6,7 +6,7 @@ import ipaddress
 import logging
 import time
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from aiosamstream import (
@@ -17,12 +17,14 @@ from aiosamstream import (
     SamstreamConnectionError,
     SamstreamError,
     SamsungTV,
+    TvSetting,
 )
 from aiosamstream.ocf import CloudDevice, OcfTvState
 from homeassistant.const import CONF_HOST
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.util import dt as dt_util
 
 from .const import (
     APP_SCAN_INTERVAL,
@@ -121,6 +123,9 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         self._starting_notifier = False
         self._notifier_wait = NOTIFIER_RETRY
         self._notifier_next_try = 0.0
+        # The TV's Quick Settings, read only on request (refresh_settings).
+        self.tv_settings: dict[str, TvSetting] = {}
+        self.settings_refreshed: datetime | None = None
 
     @property
     def wol_target(self) -> str:
@@ -403,6 +408,17 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         self.app_versions = versions
         self.logos = await async_app_logos(self.hass, apps)
         self._apps_scanned_at = now
+
+    async def async_refresh_tv_settings(self) -> dict[str, TvSetting]:
+        """Read the TV's Quick Settings now and show them; raises SamstreamError.
+
+        On request only (button or action): these settings rarely change, so
+        they are never polled.
+        """
+        self.tv_settings = await self.tv.read_settings()
+        self.settings_refreshed = dt_util.utcnow()
+        self.async_update_listeners()
+        return self.tv_settings
 
     @property
     def apps_scanned(self) -> bool:

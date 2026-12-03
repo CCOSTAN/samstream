@@ -396,7 +396,7 @@ async def test_back_keeps_a_paused_app_paused(
 
 def still_names_samstream(tv: MagicMock) -> None:
     """The TV's REST `visible` flag lagging behind Samstream leaving."""
-    samstream = AppStatus(SAMSTREAM_APP_ID, "Samstream", True, True, "0.16.0")
+    samstream = AppStatus(SAMSTREAM_APP_ID, "Samstream", True, True, "0.16.1")
     tv.foreground_app = AsyncMock(return_value=samstream)
     tv.app_status = AsyncMock(return_value=samstream)
 

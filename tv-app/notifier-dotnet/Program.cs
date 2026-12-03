@@ -39,6 +39,13 @@ namespace Notifier
     //        &text_size=&ts=&nonce=&sig=
     //        ts, nonce, "camera", corner, size, seconds, url, title, message,
     //        text_position, text_size
+    //   POST /camera/image?corner=&size=&seconds=&url=&title=&message=&fit=&icon=
+    //        &chime=&ts=&nonce=&sig=
+    //        ts, nonce, "camera/image", corner, size, seconds, url, title, message,
+    //        fit, icon, chime (on or off)
+    //     A still picture (JPEG or PNG, at most 8 MB) in a card that looks like
+    //     Samsung's own notification (PictureToast.cs); if it cannot be fetched
+    //     the notification is posted the usual way, with `icon`.
     //   POST /camera/message?message=..   ts, nonce, "camera/message", message
     //   POST /camera/close?..             ts, nonce, "camera/close"
     // And whether video is playing or paused (Playback.cs), signed too:
@@ -69,6 +76,7 @@ namespace Notifier
         private byte[] _key;
         private Tizen.NUI.Timer _drainTimer;
         private readonly CornerCamera _camera = new CornerCamera();
+        private readonly PictureToast _toast = new PictureToast();
         private readonly Playback _playback = new Playback();
         private readonly ConcurrentQueue<Action> _actions = new ConcurrentQueue<Action>();
 
@@ -76,6 +84,7 @@ namespace Notifier
         {
             base.OnCreate();
             _key = LoadKey();
+            Files.Wipe();
             CornerCamera.StayBehind();
 
             _playback.Start();
@@ -199,7 +208,8 @@ namespace Notifier
             // Liveness probe for HA's resident-check. No secret, no state.
             if (path == "/health")
             {
-                TryRespond(ctx, 200, "ok");
+                // The files count shows the data folder stays small.
+                TryRespond(ctx, 200, "ok " + Files.Summary());
                 return;
             }
 
@@ -260,10 +270,17 @@ namespace Notifier
             string message = q["message"] ?? string.Empty;
             string textPosition = q["text_position"] ?? string.Empty;
             string textSize = q["text_size"] ?? string.Empty;
+            string fit = q["fit"] ?? string.Empty;
+            string icon = q["icon"] ?? string.Empty;
+            string chime = q["chime"] ?? string.Empty;
             string[] fields =
                 path == "/camera" ? new[]
                 {
                     "camera", corner, size, seconds, url, title, message, textPosition, textSize,
+                }
+                : path == "/camera/image" ? new[]
+                {
+                    "camera/image", corner, size, seconds, url, title, message, fit, icon, chime,
                 }
                 : path == "/camera/message" ? new[] { "camera/message", message }
                 : path == "/camera/close" ? new[] { "camera/close" }
@@ -291,6 +308,23 @@ namespace Notifier
                 }
                 _actions.Enqueue(() => _camera.Show(
                     corner, size, hold, url, title, message, textPosition, textSize));
+            }
+            else if (path == "/camera/image")
+            {
+                if (!PictureToast.KnownCorner(corner) || !CornerCamera.KnownSize(size) ||
+                    !int.TryParse(seconds, out int stay) || stay < 1 || stay > 3600 ||
+                    !PictureToast.KnownFit(fit) || !IsHttp(url) ||
+                    (chime != "on" && chime != "off"))
+                {
+                    TryRespond(ctx, 400, "bad request");
+                    return;
+                }
+                string heading = string.IsNullOrEmpty(title) ? "Samstream" : title;
+                _actions.Enqueue(() => _toast.Show(
+                    corner, size, stay, url, title, message, fit, icon, chime == "on",
+                    work => _actions.Enqueue(work),
+                    // No picture: the ordinary notification, with the icon.
+                    () => _queue.Enqueue((heading, message, icon, string.Empty))));
             }
             else if (path == "/camera/message")
             {
@@ -462,31 +496,53 @@ namespace Notifier
             }
         }
 
-        private static void Post(string title, string content, string icon, string image)
+        // The picture (if any) is fetched on a worker thread, so a slow or dead
+        // address never freezes the screen; the notification is posted on the
+        // main loop once it is there (or without it, if it could not be fetched).
+        private void Post(string title, string content, string icon, string image)
+        {
+            if (!IsHttp(image ?? string.Empty))
+            {
+                PostNow(title, content, icon, null);
+                return;
+            }
+            new Thread(() =>
+            {
+                string path = DownloadImage(image);
+                _actions.Enqueue(() => PostNow(title, content, icon, path));
+            }) { IsBackground = true }.Start();
+        }
+
+        private static void PostNow(string title, string content, string icon, string imagePath)
         {
             try
             {
                 var noti = new Notification { Title = title, Content = content };
                 // The TV corner toast renders Notification.Icon. Prefer a
                 // downloaded image (e.g. a camera snapshot) HA chose, else a
-                // bundled icon by name, else the Samstream brand icon.
-                string iconPath = DownloadImage(image) ?? ResolveIcon(icon);
+                // bundled icon by name, else the Samstream brand icon. Either
+                // way the TV gets a fresh file of its own with a new name, so
+                // nothing it caches by path can show an older picture.
+                string iconPath = imagePath ?? IconCopy(ResolveIcon(icon));
                 if (iconPath != null)
                 {
                     noti.Icon = iconPath;
                 }
                 NotificationManager.Post(noti);
-                Log.Error(Tag, "POST_OK " + title);
+                Log.Error(Tag, "POST_OK " + title + " icon=" +
+                    (iconPath == null ? "none" : System.IO.Path.GetFileName(iconPath)));
             }
             catch (Exception ex)
             {
                 Log.Error(Tag, "POST_FAIL " + ex.GetType().FullName + ": " + ex.Message);
             }
+            Files.Release(imagePath);
+            Files.Trim();
         }
 
         // Map an icon name to a bundled file (res/icons/<name>.png), defaulting to
         // the Samstream brand icon. Unknown/malformed names fall back to the brand.
-        private static string ResolveIcon(string name)
+        internal static string ResolveIcon(string name)
         {
             try
             {
@@ -515,9 +571,39 @@ namespace Notifier
             }
         }
 
+        // A copy of a bundled icon in the data folder under a name never used
+        // before. If it cannot be made, the bundled file itself is used.
+        // Written out, not File.Copy'd: a copy keeps the source's modified time (the
+        // day the app was installed), so the clean-up that follows every post would
+        // find it older than five minutes and delete it before the TV had drawn it,
+        // and the TV shows its default bell.
+        internal static string IconCopy(string bundled)
+        {
+            if (bundled == null)
+            {
+                return null;
+            }
+            try
+            {
+                string copy = Files.NewPath("icon", "png");
+                if (copy == null)
+                {
+                    return bundled;
+                }
+                File.WriteAllBytes(copy, File.ReadAllBytes(bundled));
+                return copy;
+            }
+            catch (Exception ex)
+            {
+                Log.Error(Tag, "ICON_COPY_FAIL " + ex.GetType().Name + ": " + ex.Message);
+                return bundled;
+            }
+        }
+
         // Download an http(s) image (e.g. a camera snapshot) to the app's data dir
         // and return its path for the notification thumbnail. The URL is part of the
         // signed request, so only HA can choose it. Any failure -> no thumbnail.
+        // The file is held until it is posted. Runs on a worker thread.
         private static string DownloadImage(string url)
         {
             if (string.IsNullOrEmpty(url) ||
@@ -527,15 +613,16 @@ namespace Notifier
             }
             try
             {
-                string data = Application.Current?.DirectoryInfo?.Data;
-                if (string.IsNullOrEmpty(data))
+                byte[] bytes = Download.Bytes(Http, url, CancellationToken.None);
+                // A new file name every time: the notification service may keep a
+                // picture by its path and would then show the last one again.
+                string path = Files.NewPath("image", Download.Extension(bytes) ?? "img");
+                if (path == null)
                 {
                     return null;
                 }
-                byte[] bytes = Http.GetByteArrayAsync(url).GetAwaiter().GetResult();
-                // One slot, overwritten each time — notifications are transient.
-                string path = System.IO.Path.Combine(data, "noti-image");
                 File.WriteAllBytes(path, bytes);
+                Files.Hold(path);
                 return path;
             }
             catch (Exception ex)

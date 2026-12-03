@@ -67,6 +67,7 @@ from .const import (
     SOURCE_HOME,
     SOURCE_KEYS,
     TV_HOME_APP,
+    TV_PLUS_APP,
     source_keys,
 )
 from .coordinator import SamstreamCoordinator
@@ -84,6 +85,7 @@ from .notifier import (
     async_notifier_alive,
     async_post_native,
     async_show_camera,
+    async_show_image,
 )
 from .stream_relay import async_publish_stream, tv_mjpeg_url, tv_stream_url
 from .tv_session import (
@@ -109,6 +111,14 @@ LAUNCH_ATTEMPTS = 5
 LAUNCH_RETRY_SECONDS = 2
 # After reopening the previous app, wait before pressing Play to resume it.
 RESUME_DELAY_SECONDS = 3
+# A picture card opened over the Home screen can make the TV leave Home for the
+# channel behind it (a Frame did, 2 s after the request). How long after the
+# request the TV may leave because of the card (its picture is fetched first):
+HOME_LEAVE_SECONDS = 12
+# After the card's time is up, wait this long, then press Home.
+HOME_RETURN_MARGIN_SECONDS = 4
+# Changes of what is on screen this soon after the TV left Home are the same move.
+HOME_SETTLE_SECONDS = 3
 # After Samstream closes: let the TV finish leaving it before switching input.
 INPUT_DELAY_SECONDS = 2
 # Starting the notifier over sdb: this many health checks, half a second apart.
@@ -152,6 +162,21 @@ class _Interruption:
     # The input under Samstream from local control, as an id `select_input`
     # takes ("dtv", "HDMI1").
     ocf_input: str | None = None
+
+
+@dataclass
+class _HomeReturn:
+    """A picture card went up while the TV was on Home: press Home once it is gone.
+
+    Only if the TV left Home because of the card, and is still where the card
+    sent it.
+    """
+
+    seconds: float  # how long the card stays
+    left_to: tuple[str | None, str | None] | None = None  # screen the TV went to
+    left_at: float = 0.0  # monotonic time it went there
+    cancel_wait: CALLBACK_TYPE | None = None  # the wait for the TV to leave
+    cancel_return: CALLBACK_TYPE | None = None  # the press of Home
 
 
 # How long our own Play or Pause counts for more than the decoder, which needs
@@ -206,6 +231,8 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         """Create the media player for the coordinator's TV."""
         super().__init__(coordinator, "media_player")
         self._interruption: _Interruption | None = None
+        # A picture card over Home that may need the TV sent back to Home.
+        self._home_return: _HomeReturn | None = None
         # App (or "" for none) on screen when we last sent Pause; None after Play.
         self._paused_app: str | None = None
         # Our last Play or Pause: the state it asked for, the app, and until when.
@@ -238,10 +265,12 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                 self.hass, signal_closed(entry_id), self._on_closed
             )
         )
+        self.async_on_remove(self.coordinator.async_add_listener(self._screen_changed))
 
     async def async_will_remove_from_hass(self) -> None:
         """Drop a pending timed return."""
         self._cancel_timed_return()
+        self._drop_home_return()
         await super().async_will_remove_from_hass()
 
     @property
@@ -789,6 +818,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
 
     async def _async_show_corner(self, view: dict[str, str]) -> bool:
         """Put the camera in a corner; False when the notifier cannot do it."""
+        self._drop_home_return()
         entry = self.coordinator.config_entry
         host = entry.data[CONF_HOST]
         secret = ensure_tv_secret(self.hass, entry)
@@ -861,17 +891,70 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             return_to_previous=return_to_previous,
         )
 
-    async def async_show_notification(self, message: str, title: str = "") -> None:
+    async def async_show_notification(  # noqa: PLR0913, PLR0917
+        self,
+        message: str,
+        title: str = "",
+        icon: str = "",
+        image: str = "",
+        image_size: str = "thumbnail",
+        image_position: str | None = None,
+        image_fit: str | None = None,
+        chime: bool = True,  # noqa: FBT001, FBT002
+        duration: float | None = None,
+    ) -> None:
         """Show Samsung's own corner notification (`show_notification`).
 
         The notifier app posts it over whatever is playing, so unlike
         `show_message` nothing is interrupted. It never takes over the screen:
-        if the notifier does not accept the post, the action fails.
+        if the notifier does not accept the post, the action fails. `icon` names
+        a picture bundled with the notifier and `image` is an address the TV
+        downloads; the image wins, and when it cannot be fetched the TV shows
+        the icon instead. The notification's own thumbnail is small: a larger
+        `image_size` shows the picture in a box of the corner camera's sizes
+        instead (no Samsung chime), with the title and message as its caption.
+        Over the Home screen that box can make the TV leave Home for the channel
+        behind it: if it does, Home is pressed again once the box is gone.
         """
         entry = self.coordinator.config_entry
         secret = ensure_tv_secret(self.hass, entry)
+        if image and image_size != "thumbnail":
+            options = entry.options
+            seconds = duration or options.get(
+                CONF_CORNER_SECONDS, DEFAULT_CORNER_SECONDS
+            )
+            was_home = self._on_home()
+            view = {
+                "corner": image_position
+                or options.get(CONF_TV_CORNER, DEFAULT_TV_CORNER),
+                "size": image_size,
+                "seconds": str(max(1, min(MAX_CORNER_SECONDS, round(seconds)))),
+                "url": image,
+                "title": title,
+                "message": message,
+                "fit": image_fit or options.get(CONF_CORNER_FIT, DEFAULT_CORNER_FIT),
+                "icon": icon,
+                "chime": "on" if chime else "off",
+            }
+            if await async_show_image(self.hass, entry.data[CONF_HOST], secret, view):
+                self._plan_home_return(
+                    was_home=was_home, seconds=float(view["seconds"])
+                )
+                return
+            # A notifier from before this existed (or one that is down) answers
+            # no: the plain notification still tells the user.
+            _LOGGER.debug(
+                "%s: no picture box on the TV, using the plain notification",
+                self.entity_id,
+            )
         if not await async_post_native(
-            self.hass, entry.data[CONF_HOST], secret, title or "Samstream", message
+            self.hass,
+            entry.data[CONF_HOST],
+            secret,
+            title or "Samstream",
+            message,
+            icon=icon,
+            image=image,
         ):
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="notifier_unreachable"
@@ -894,7 +977,9 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         """
         entry = self.coordinator.config_entry
         ensure_tv_secret(self.hass, entry)
-        # Samstream is about to fill the screen: the corner camera goes.
+        # Samstream is about to fill the screen: no card to wait for, no Home to go to.
+        self._drop_home_return()
+        # ... and the corner camera goes.
         await self._async_close_corner()
         # The app pulls this when it starts (or within ~2 s if already open):
         # Samsung TVs ignore launch data for sideloaded apps.
@@ -1166,6 +1251,126 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             await self.coordinator.tv.send_keys(["KEY_PLAY"])
         await self.coordinator.async_request_refresh()
 
+    def _on_home(self) -> bool:
+        """Tell whether the Home screen is up (not Live TV, an input or an app)."""
+        data = self.coordinator.data
+        return data.is_on and data.app_id == TV_HOME_APP
+
+    def _on_content_layer(self) -> bool:
+        """Tell whether Samsung TV Plus or Live TV is on screen (what Home hides)."""
+        data = self.coordinator.data
+        return data.app_id == TV_PLUS_APP or (
+            data.ocf is not None and data.ocf.content_input == "dtv"
+        )
+
+    def _screen_key(self) -> tuple[str | None, str | None]:
+        """Name what is on screen: the app, or the input when no app is."""
+        data = self.coordinator.data
+        return data.app_id, data.ocf.input_source if data.ocf else None
+
+    def _drop_home_return(self) -> None:
+        """Forget the card over Home: nothing will press Home for it."""
+        pending, self._home_return = self._home_return, None
+        if pending is not None:
+            for cancel in (pending.cancel_wait, pending.cancel_return):
+                if cancel is not None:
+                    cancel()
+
+    def _plan_home_return(self, *, was_home: bool, seconds: float) -> None:
+        """See whether the TV leaves Home for the picture card just accepted.
+
+        The card is a window of its own, and over Home it can make the TV show
+        the content layer behind it (a Frame went to Samsung TV Plus and stayed
+        there). When it was on Home, and goes, Home is pressed again after the card,
+        if the TV is then on Samsung TV Plus or Live TV and nowhere else.
+        Another card while the first one's push still stands keeps the plan; any
+        other case drops it, and a TV that was not on Home gets no Home press.
+        """
+        pending = self._home_return
+        if (
+            pending is not None
+            and pending.left_to is not None
+            and self._screen_key() == pending.left_to
+        ):
+            pending.seconds = seconds
+            # This card is fetched first, and may open later than the last one.
+            self._schedule_home_press(
+                pending, seconds + HOME_LEAVE_SECONDS + HOME_RETURN_MARGIN_SECONDS
+            )
+            return
+        self._drop_home_return()
+        if not was_home:
+            return
+        pending = _HomeReturn(seconds=seconds)
+        pending.cancel_wait = async_call_later(
+            self.hass, HOME_LEAVE_SECONDS, self._home_was_kept
+        )
+        self._home_return = pending
+
+    @callback
+    def _home_was_kept(self, _now: datetime) -> None:
+        """Forget the card: it did not move the TV off Home, so nothing to undo."""
+        pending = self._home_return
+        if pending is not None and pending.left_to is None:
+            self._drop_home_return()
+
+    @callback
+    def _screen_changed(self) -> None:
+        """Note the TV leaving Home for the card, or the viewer going elsewhere."""
+        pending = self._home_return
+        if pending is None:
+            return
+        if not self.coordinator.data.is_on or self._interruption is not None:
+            self._drop_home_return()
+            return
+        key = self._screen_key()
+        now = time.monotonic()
+        if pending.left_to is None:
+            if key[0] == TV_HOME_APP:
+                return
+            pending.left_to, pending.left_at = key, now
+            if pending.cancel_wait is not None:
+                pending.cancel_wait()
+                pending.cancel_wait = None
+            self._schedule_home_press(
+                pending, pending.seconds + HOME_RETURN_MARGIN_SECONDS
+            )
+        elif key != pending.left_to:
+            if key[0] != TV_HOME_APP and now - pending.left_at < HOME_SETTLE_SECONDS:
+                pending.left_to = key  # the same move, still settling
+            else:
+                self._drop_home_return()  # back on Home, or the viewer chose something
+
+    def _schedule_home_press(self, pending: _HomeReturn, delay: float) -> None:
+        if pending.cancel_return is not None:
+            pending.cancel_return()
+        pending.cancel_return = async_call_later(
+            self.hass, delay, self._async_press_home
+        )
+
+    async def _async_press_home(self, _now: datetime) -> None:
+        """Bring the TV back to Home, if the card sent it away and it is still there."""
+        pending, self._home_return = self._home_return, None
+        if pending is None:
+            return
+        pending.cancel_return = None
+        if pending.cancel_wait is not None:
+            pending.cancel_wait()
+        if (
+            pending.left_to is None
+            or not self.coordinator.data.is_on
+            or self._interruption is not None
+            or self._screen_key() != pending.left_to
+            # Only the layer behind Home: never pull the viewer out of an app.
+            or not self._on_content_layer()
+        ):
+            return
+        _LOGGER.debug("%s: the card is gone, back to Home", self.entity_id)
+        try:
+            await self._async_key("KEY_HOME")
+        except HomeAssistantError as err:
+            _LOGGER.warning("Could not go back to Home after the card: %s", err)
+
     def _schedule_return(self, delay: float) -> None:
         self._cancel_return = async_call_later(
             self.hass, delay, self._async_timed_return
@@ -1325,6 +1530,30 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         if show:
             await self.coordinator.async_request_refresh()
         return {"content_id": content_id}
+
+    async def async_refresh_settings(self) -> ServiceResponse:
+        """Read the TV's Quick Settings now (the `refresh_settings` action).
+
+        Updates the Energy saving (TV menu) and TV settings sensors and returns
+        what was read: per item its untranslated `value`, the `label` the TV
+        shows, its `choices` and whether it is `dimmed`.
+        """
+        coordinator = self.coordinator
+        settings = await self._async_call(coordinator.async_refresh_tv_settings())
+        refreshed = coordinator.settings_refreshed
+        return {
+            "refreshed": refreshed.isoformat() if refreshed else None,
+            "settings": {
+                key: {
+                    "value": setting.value,
+                    "label": setting.label,
+                    "choices": list(setting.choices),
+                    "dimmed": setting.dimmed,
+                    "placeholder": setting.placeholder,
+                }
+                for key, setting in sorted(settings.items())
+            },
+        }
 
     async def async_install_app(self, path: str | None = None) -> ServiceResponse:
         """Install Samstream over sdb (the `install_app` action).

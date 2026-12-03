@@ -30,3 +30,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Notification icons
+
+The pictures a notification can show (`tv-app/notifier-dotnet/res/icons/`, packed in
+`notifier.tpk`) come from [Fluent UI Emoji](https://github.com/microsoft/fluentui-emoji) by
+Microsoft and [Tabler Icons](https://github.com/tabler/tabler-icons) by Paweł Kuna, both used
+under the MIT license. The list of files and both license texts are in
+[`THIRD-PARTY.md`](../../../tv-app/notifier-dotnet/res/icons/THIRD-PARTY.md).

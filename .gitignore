@@ -52,6 +52,14 @@ oicseek/
 dsh-acl-recovery/
 tv-app/probe/
 .claude-flow/
+# Agent tooling state (ruflo/claude-flow swarms, memory, local Claude settings): never part of the integration.
+.swarm/
+**/.swarm/
+.claude/
+**/.claude/
+.hive-mind/
+**/.hive-mind/
+.agentdb/
 
 # .NET notifier build output (the prebuilt .tpk is bundled in the integration)
 tv-app/notifier-dotnet/bin/

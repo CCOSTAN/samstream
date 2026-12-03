@@ -34,7 +34,7 @@
     <th>🔔 Native Samsung notifications</th>
   </tr>
   <tr>
-    <td align="center"><img src="https://raw.githubusercontent.com/Mrslimon/samstream/main/docs/media/corner-camera.jpg" width="400" alt="The door camera in a corner box over a playing video"></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/Mrslimon/samstream/main/docs/media/corner-camera.gif" width="400" alt="A YouTube video playing while the door camera appears in a corner box over it"></td>
     <td align="center"><img src="https://raw.githubusercontent.com/Mrslimon/samstream/main/docs/media/native-notification.jpg" width="400" alt="A native TV notification with custom text"></td>
   </tr>
   <tr>
@@ -44,6 +44,12 @@
   <tr>
     <td align="center"><img src="https://raw.githubusercontent.com/Mrslimon/samstream/main/docs/media/turn-on.gif" width="400" alt="The TV waking from a Home Assistant dashboard"></td>
     <td align="center"><img src="https://raw.githubusercontent.com/Mrslimon/samstream/main/docs/media/netflix-cinema.gif" width="380" alt="Netflix launched from the Samstream card while an automation switches the lights off"></td>
+  </tr>
+  <tr>
+    <th colspan="2">🖼️ The Frame: change your art from Home Assistant</th>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><img src="https://raw.githubusercontent.com/Mrslimon/samstream/main/docs/media/frame-art-mode.gif" width="300" alt="Picking a different artwork on The Frame from a Home Assistant dashboard, and the TV changing"></td>
   </tr>
 </table>
 
@@ -248,8 +254,54 @@ actions:
     data:
       title: "Washing machine"
       message: "The laundry is done"
+      icon: washer              # optional, see the list below
     continue_on_error: true   # a TV that is off must not stop the automation
 ```
+
+Two optional fields change the picture beside the text:
+
+- `icon` picks one of the bundled pictures: `samstream` (the default), `rocket`, `camera`,
+  `leak`, `door`, `window`, `washer`, `doorbell`, `motion`, `smoke`, `fire`, `bell`, `warning`,
+  `info`, `bulb`, `thermometer`, `package`, `kitchen` or `car`.
+- `image` is an `http://` or `https://` address of a picture, for example a camera snapshot
+  (`http://homeassistant.local:8123/local/front-door.jpg`). The TV downloads it and shows it
+  instead of the icon. If the TV cannot fetch it, the notification still appears, with the icon.
+  Other kinds of address (`file:`, `javascript:` and so on) are refused.
+
+The notification's own picture is a small thumbnail. To show a **bigger picture**, add
+`image_size`:
+
+```yaml
+    data:
+      title: "Front door"
+      message: "Someone is at the door"
+      image: "http://homeassistant.local:8123/local/front-door.jpg"
+      image_size: large        # thumbnail (the default), small, medium or large
+      image_position: center   # top_left, top_right, bottom_left, bottom_right or center
+      image_fit: contain       # contain, cover or fill
+      chime: true              # Samsung's notification sound
+      duration: 20             # seconds
+```
+
+- `thumbnail` is the notification's own picture, with the Samsung chime.
+- `small`, `medium` and `large` show the picture in a box over the screen, the same sizes as the
+  corner camera, in a card that looks like Samsung's own toast, with your title, icon and message
+  under it. It is drawn by the Samstream app, so it plays the TV's notification sound itself
+  (`chime: false` for silence), and it goes away after `duration` seconds (the **Cameras**
+  setting if left empty).
+- `image_position` and `image_fit` also default to the **Cameras** setting. `contain` shows the
+  whole picture with bars if needed, `cover` fills the box and crops the rest, `fill` stretches it.
+- The picture is a JPEG or PNG of at most 8 MB. If the TV cannot fetch it, or the app on the TV
+  is too old to draw it, you get the ordinary notification with the icon instead.
+- The box is a window of its own, and over the **Home screen** a Frame left Home for the channel
+  behind it (Samsung TV Plus) when one opened. So when the TV was on Home, Samstream presses
+  **Home** again a few seconds after the box is gone, but only if the TV did leave Home for
+  Samsung TV Plus or Live TV and is still there. If you opened an app or an input yourself in the
+  meantime, or the TV was not on Home to begin with, nothing is pressed. For no jump at all, use the plain notification
+  (`thumbnail`) on Home.
+
+The pictures ship inside the notifier, so after updating Samstream, press **Install Samstream
+app** once more to put the new ones on the TV.
 
 The TV must be on, and the Samstream app must have been opened once since the TV last
 restarted. If you would rather always get *something* on screen, use `notify.send_message` on
@@ -501,16 +553,35 @@ One device per TV. `has_entity_name` throughout, so names read as *TV name: enti
 | Platform | Entities |
 |---|---|
 | `media_player` | The TV itself: power, volume, mute, source, app, playback keys, and [playing or paused](#%EF%B8%8F-playing-or-paused-read-from-the-tv) where the TV can tell. The target for every [action](#actions). |
-| `binary_sensor` | Developer Mode, Samstream app installed, Local control connected, TV camera privacy shutter, Energy saving, Motion, and (local control) accessibility toggles: Voice guide, High contrast, Colour inversion, Greyscale |
-| `sensor` | Developer host IP, Current app, and (local control) Channel, Ambient light, Sound detected, Remote battery, Wi-Fi signal, Screen orientation |
+| `binary_sensor` | Developer Mode, Samstream app installed, Local control connected, TV camera privacy shutter, Energy saving (TV menu), Energy saving mode (SmartThings), Motion, and (local control) accessibility toggles: Voice guide, High contrast, Colour inversion, Greyscale |
+| `sensor` | Developer host IP, Current app, TV settings (plus one hidden sensor per Quick Settings item: picture mode, sound mode, sleep timer and so on), and (local control) Channel, Ambient light, Sound detected, Remote battery (disabled by default), Wi-Fi signal, Screen orientation |
 | `select` | (local control) Input, Picture mode, Sound mode, Sound output, listed by the TV's own names |
 | `switch` | Art Mode (Frame, with local control) |
-| `button` | Install Samstream app, Download app logos, Return to previous, Guide, Channel list, Sources, Menu, Home screen |
+| `button` | Install Samstream app, Download app logos, Refresh TV settings, Return to previous, Guide, Channel list, Sources, Menu, Home screen |
 | `update` | Samstream TV app: installed version vs. the one bundled in this integration; `install` updates it in place |
 | `notify` | `notify.send_message` shows a native TV notification, or a short full-screen message if the TV cannot take one |
 
 Entities marked *local control* need it paired; without it they stay unavailable rather than
-failing.
+failing. Most of them are also unavailable while the TV is off.
+
+- **Energy saving (TV menu)** is the TV's own *Energy Saving Solution* item from its Quick
+  Settings. It is read only when you press **Refresh TV settings** (or call
+  `samstream.refresh_settings`), never polled, so it shows the value as of that press; its
+  `last_refreshed` attribute says when. Local control is not needed.
+- **TV settings** holds everything that read returned, one attribute per Quick Settings item
+  (`energysavingsolution`, `picturemode`, `soundmode`, `soundoutput`, `aitech` for AI mode,
+  `gamemode`, `sleeptimer`, `subtitle`, `picture_setup` for brightness, and `auracast` where
+  the TV has it). Its state is the time of the last refresh. The Wi-Fi network name and
+  Bluetooth devices from that list are left out, and so are items the TV sends as a single
+  greyed-out entry (the QN800C sends its picture mode that way; use the Picture mode select
+  instead).
+- **Energy saving mode (SmartThings)** is a different value: the energy-saving field
+  SmartThings reports over local control. It does not follow the menu item above (on a 2024
+  Frame the menu said On while this said off). While the TV is off it still shows what the TV
+  last reported, as long as the TV keeps its local-control connection.
+- **Remote battery** is disabled by default: the tested TVs (QN800C, 2024 Frame) list a
+  battery resource but never answered it, so the sensor could only show unavailable. Enable
+  it if your TV reports one.
 
 ## Actions
 
@@ -519,7 +590,7 @@ All target a `media_player.*` entity. The full field reference is in Developer T
 
 | Action | What it does |
 |---|---|
-| `samstream.show_notification` | Samsung's own corner notification with a chime, over whatever is playing. |
+| `samstream.show_notification` | Samsung's own corner notification with a chime, over whatever is playing, with an optional `icon` or `image` (small thumbnail, or a bigger box with `image_size`). |
 | `samstream.show_message` | Full-screen info/warning/alert/success card, with a sound (media library chime or TTS) and a duration. |
 | `samstream.update_message` | Changes the text shown over a camera or message, without reloading. |
 | `samstream.play_stream` | Opens Samstream and plays a camera (turning the TV on first if needed), with an optional message and duration. With something already playing it appears in a corner over it, unless `corner: false`. |
@@ -535,6 +606,7 @@ All target a `media_player.*` entity. The full field reference is in Developer T
 | `samstream.list_art` / `select_art` / `upload_art` | List stored Frame artwork (with thumbnail links, for a dashboard picker), show one by content id, or upload a new image. |
 | `samstream.install_app` / `uninstall_app` | Installs/removes the signed Samstream app over Developer Mode; returns the TV's log. |
 | `samstream.local_control_request` | Advanced: a raw `get`/`post`/`push`/`reply` against one of the TV's local-control resources. Needs local control on. |
+| `samstream.refresh_settings` | Reads the TV's Quick Settings now (as the **Refresh TV settings** button does) and returns them; updates Energy saving (TV menu) and TV settings. |
 
 ## More ideas
 
@@ -584,6 +656,8 @@ control → Remove**, without deleting the device.
   What it does not push (channel, picture and sound mode) is re-read every 20 seconds. Volume
   and mute still follow the check interval while the TV answers it.
 - Camera streams, messages and notifications are sent when an automation calls them.
+- The TV's Quick Settings (Energy saving (TV menu), TV settings) are read only when
+  **Refresh TV settings** is pressed or `samstream.refresh_settings` runs.
 
 ## Known limitations
 
@@ -716,6 +790,10 @@ It builds on the work of others:
 - [Tizen Notifier](https://github.com/busycursor/tizen-notifier) by busycursor (MIT), which
   inspired the corner camera. Samstream's overlay window follows its approach
   ([license notice](custom_components/samstream/bundled/THIRD-PARTY-NOTICES.md)).
+- [Fluent UI Emoji](https://github.com/microsoft/fluentui-emoji) by Microsoft and
+  [Tabler Icons](https://github.com/tabler/tabler-icons) by Paweł Kuna (both MIT), the pictures
+  you can choose for a notification
+  ([license notice](tv-app/notifier-dotnet/res/icons/THIRD-PARTY.md)).
 - [samsungtvws](https://github.com/xchwarze/samsung-tv-ws-api) for the TV's WebSocket and REST APIs.
 - [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung) and
   [Jellyfin2Samsung](https://github.com/Jellyfin2Samsung/Samsung-Jellyfin-Installer), whose

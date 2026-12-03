@@ -381,7 +381,10 @@
         "name": "TV camera"
       },
       "energy_saving": {
-        "name": "Energy saving"
+        "name": "Energy saving mode (SmartThings)"
+      },
+      "energy_saving_menu": {
+        "name": "Energy saving (TV menu)"
       },
       "motion": {
         "name": "Motion"
@@ -400,6 +403,9 @@
       }
     },
     "sensor": {
+      "tv_settings": {
+        "name": "TV settings"
+      },
       "developer_host": {
         "name": "Developer host"
       },
@@ -431,11 +437,44 @@
           "landscape": "Landscape",
           "portrait": "Portrait"
         }
+      },
+      "tv_setting_picturemode": {
+        "name": "Picture mode"
+      },
+      "tv_setting_picture_setup": {
+        "name": "Brightness (TV menu)"
+      },
+      "tv_setting_soundmode": {
+        "name": "Sound mode"
+      },
+      "tv_setting_soundoutput": {
+        "name": "Sound output"
+      },
+      "tv_setting_aitech": {
+        "name": "AI mode"
+      },
+      "tv_setting_gamemode": {
+        "name": "Game mode"
+      },
+      "tv_setting_subtitle": {
+        "name": "Subtitles"
+      },
+      "tv_setting_auracast": {
+        "name": "Auracast"
+      },
+      "tv_setting_sleeptimer": {
+        "name": "Sleep timer"
+      },
+      "tv_setting_audiolang": {
+        "name": "Audio language"
       }
     },
     "button": {
       "install_app": {
         "name": "Install Samstream app"
+      },
+      "refresh_settings": {
+        "name": "↻ Refresh TV settings"
       },
       "download_logos": {
         "name": "Download app logos"
@@ -700,6 +739,34 @@
         "message": {
           "name": "Message",
           "description": "Text of the notification."
+        },
+        "icon": {
+          "name": "Icon",
+          "description": "A small picture shown beside the text. The Samstream logo when left empty."
+        },
+        "image": {
+          "name": "Image",
+          "description": "Web address (http or https) of a picture for the TV to download and show instead of the icon, for example a camera snapshot. If the TV cannot fetch it, the icon is shown."
+        },
+        "image_size": {
+          "name": "Picture size",
+          "description": "Thumbnail is the notification's own small picture, with the Samsung chime. Small, medium and large show the picture in a box over the screen, like the corner camera, with the title and message under it and no chime. Needs an image."
+        },
+        "image_position": {
+          "name": "Picture position",
+          "description": "Where the box goes (small, medium and large only). Defaults to the Cameras setting."
+        },
+        "image_fit": {
+          "name": "Picture fit",
+          "description": "How the picture fills the box (small, medium and large only). Defaults to the Cameras setting."
+        },
+        "chime": {
+          "name": "Chime",
+          "description": "Play Samsung's notification sound when the picture box appears (small, medium and large only). The thumbnail always has the TV's own chime."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Remove the box after this many seconds (small, medium and large only). Defaults to the Cameras setting."
         }
       }
     },
@@ -806,6 +873,10 @@
           "description": "For post: the fields to send."
         }
       }
+    },
+    "refresh_settings": {
+      "name": "Refresh TV settings",
+      "description": "Reads the TV's Quick Settings now (Energy Saving Solution, picture and sound mode, sleep timer and more) and updates the Energy saving (TV menu) and TV settings sensors. Returns what was read. Nothing is polled: the values change only when this runs or the button is pressed."
     },
     "upload_art": {
       "name": "Upload art",
@@ -943,6 +1014,46 @@
         "small": "Small",
         "medium": "Medium",
         "large": "Large"
+      }
+    },
+    "notification_image_size": {
+      "options": {
+        "thumbnail": "Thumbnail (with chime)",
+        "small": "Small",
+        "medium": "Medium",
+        "large": "Large"
+      }
+    },
+    "image_position": {
+      "options": {
+        "top_left": "Top left",
+        "top_right": "Top right",
+        "bottom_left": "Bottom left",
+        "bottom_right": "Bottom right",
+        "center": "Center"
+      }
+    },
+    "notification_icon": {
+      "options": {
+        "samstream": "Samstream",
+        "rocket": "Rocket",
+        "camera": "Camera",
+        "leak": "Water leak",
+        "door": "Door",
+        "window": "Window",
+        "washer": "Washing machine",
+        "doorbell": "Doorbell",
+        "motion": "Motion",
+        "smoke": "Smoke",
+        "fire": "Fire",
+        "bell": "Bell",
+        "warning": "Warning",
+        "info": "Information",
+        "bulb": "Light",
+        "thermometer": "Temperature",
+        "package": "Parcel",
+        "kitchen": "Kitchen or dishwasher",
+        "car": "Car"
       }
     },
     "corner_fit": {

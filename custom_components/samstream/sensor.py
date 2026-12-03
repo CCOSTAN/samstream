@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from aiosamstream.ocf import OcfTvState
@@ -41,6 +42,8 @@ async def async_setup_entry(
     entities: list[SensorEntity] = [
         CurrentAppSensor(coordinator),
         DeveloperHostSensor(coordinator),
+        TvSettingsSensor(coordinator),
+        *(TvSettingSensor(coordinator, key) for key in TV_SETTING_SENSORS),
     ]
     if entry.options.get(CONF_OCF):
         entities += [OcfSensor(coordinator, d) for d in OCF_SENSORS]
@@ -96,8 +99,6 @@ class DeveloperHostSensor(SamstreamEntity, SensorEntity):
 
     _attr_translation_key = "developer_host"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    # Only needed when installs fail; the Developer Mode repair issue says so too.
-    _attr_entity_registry_enabled_default = False
 
     def __init__(self, coordinator: SamstreamCoordinator) -> None:
         """Create the sensor for the coordinator's TV."""
@@ -113,6 +114,111 @@ class DeveloperHostSensor(SamstreamEntity, SensorEntity):
         """Developer host IP, None when Developer Mode is off."""
         info = self.coordinator.data.info
         return info.developer_ip if info and info.developer_mode else None
+
+
+class TvSettingsSensor(SamstreamEntity, SensorEntity):
+    """When the TV's Quick Settings were last read, with every value read.
+
+    One attribute per Quick Settings item, by the TV's own id (e.g.
+    `energysavingsolution: on`, `picturemode: Eco`, `sleeptimer: TimerOff`).
+    Values are the TV's untranslated ids where it has them, else what its
+    menu shows (`picture_setup: 35/50`, the brightness). Read only on
+    request (the Refresh TV settings button or the refresh_settings action).
+    """
+
+    _attr_translation_key = "tv_settings"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: SamstreamCoordinator) -> None:
+        """Create the sensor for the coordinator's TV."""
+        super().__init__(coordinator, "tv_settings")
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Last refresh; unknown until the first one."""
+        return self.coordinator.settings_refreshed
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Each item's value, and which items the TV shows greyed out."""
+        settings = self.coordinator.tv_settings
+        values: dict[str, Any] = {
+            key: setting.value if setting.value is not None else setting.label
+            for key, setting in sorted(settings.items())
+        }
+        values["dimmed"] = sorted(k for k, s in settings.items() if s.dimmed)
+        values["placeholder"] = sorted(k for k, s in settings.items() if s.placeholder)
+        return values
+
+
+# Quick Settings items that get a sensor of their own. The
+# on/off Energy Saving Solution has its own binary sensor; any item not listed
+# here still shows as an attribute of the TV settings sensor.
+TV_SETTING_SENSORS = (
+    "picturemode",
+    "picture_setup",
+    "soundmode",
+    "soundoutput",
+    "aitech",
+    "gamemode",
+    "subtitle",
+    "auracast",
+    "sleeptimer",
+    "audiolang",
+)
+
+
+class TvSettingSensor(SamstreamEntity, SensorEntity):
+    """One item of the TV's Quick Settings, as of the last refresh.
+
+    The value is the TV's untranslated id when it has one (`Eco`, `TimerOff`),
+    else what its menu shows (`35/50`). Greyed-out items are included:
+    `dimmed` says the TV greys it out, `placeholder` that it showed one stand-in
+    option, which may not be the real value. Read on request only. Enabled but
+    hidden from the default dashboards: the data is kept, you pick what to show.
+    """
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_visible_default = False
+
+    def __init__(self, coordinator: SamstreamCoordinator, setting: str) -> None:
+        """Create the sensor for the Quick Settings tile `setting`."""
+        super().__init__(coordinator, f"tv_setting_{setting}")
+
+        self._attr_translation_key = f"tv_setting_{setting}"
+        self._setting = setting
+
+    @property
+    def available(self) -> bool:
+        """Until a refresh shows the TV lacks this item."""
+        coordinator = self.coordinator
+        listed = (
+            coordinator.settings_refreshed is None
+            or self._setting in coordinator.tv_settings
+        )
+        return super().available and listed
+
+    @property
+    def native_value(self) -> str | None:
+        """The item's value at the last refresh."""
+        setting = self.coordinator.tv_settings.get(self._setting)
+        if setting is None:
+            return None
+        return setting.value if setting.value is not None else setting.label
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """What the TV shows, its options, and whether it is greyed out."""
+        refreshed = self.coordinator.settings_refreshed
+        setting = self.coordinator.tv_settings.get(self._setting)
+        return {
+            "last_refreshed": refreshed.isoformat() if refreshed else None,
+            "tv_label": setting.label if setting else None,
+            "options": list(setting.choices) if setting else [],
+            "dimmed": setting.dimmed if setting else None,
+            "placeholder": setting.placeholder if setting else None,
+        }
 
 
 def _channel(ocf: OcfTvState) -> str | None:
@@ -162,6 +268,9 @@ OCF_SENSORS: tuple[OcfSensorDescription, ...] = (
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
+        # Off by default: the QN800C and the 2024 Frame list the resource but
+        # did not answer it when read, so the sensor only showed unavailable.
+        entity_registry_enabled_default=False,
         value_fn=lambda s: s.remote_battery,
     ),
     OcfSensorDescription(
@@ -182,7 +291,6 @@ OCF_SENSORS: tuple[OcfSensorDescription, ...] = (
         native_unit_of_measurement=SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
-        entity_registry_enabled_default=False,
         value_fn=lambda s: s.wifi_dbm,
         attrs_fn=lambda s: {
             "frequency": s.wifi_frequency,

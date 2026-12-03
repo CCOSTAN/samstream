@@ -1,4 +1,4 @@
-"""Buttons: install the TV app, logos, return, and the TV's own screens (keys)."""
+"""Buttons: install the TV app, logos, return, TV settings and the TV's screens."""
 
 from __future__ import annotations
 
@@ -32,6 +32,7 @@ async def async_setup_entry(
             InstallAppButton(coordinator),
             DownloadLogosButton(coordinator),
             ReturnButton(coordinator),
+            RefreshSettingsButton(coordinator),
             *(KeyButton(coordinator, key, code) for key, code in SCREEN_KEYS),
         ]
     )
@@ -75,6 +76,25 @@ class DownloadLogosButton(SamstreamEntity, ButtonEntity):
         )
         coordinator.logos = await async_app_logos(self.hass, coordinator.apps)
         coordinator.async_update_listeners()
+
+
+class RefreshSettingsButton(SamstreamEntity, ButtonEntity):
+    """Read the TV's Quick Settings now (Energy Saving Solution and others).
+
+    The settings sensors change only when this runs (or the refresh_settings
+    action): nothing polls them.
+    """
+
+    _attr_translation_key = "refresh_settings"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: SamstreamCoordinator) -> None:
+        """Create the button for the coordinator's TV."""
+        super().__init__(coordinator, "refresh_settings")
+
+    async def async_press(self) -> None:
+        """Read the settings over the TV's settings channel."""
+        await self._async_call(self.coordinator.async_refresh_tv_settings())
 
 
 class ReturnButton(SamstreamEntity, ButtonEntity):

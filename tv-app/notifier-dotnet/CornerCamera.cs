@@ -28,14 +28,14 @@ namespace Notifier
     internal sealed class CornerCamera
     {
         private const string Tag = "SAMSTREAM_NOTI";
-        private const int ScreenWidth = 1920;
-        private const int ScreenHeight = 1080;
+        internal const int ScreenWidth = 1920;
+        internal const int ScreenHeight = 1080;
         private const int Margin = 32; // frame image around the picture
         private const int Edge = 20; // from the screen edge to the frame image
         private const int MaxFrameBytes = 2 * 1024 * 1024;
 
         // Must match scripts/make_pip_frames.py.
-        private static readonly Dictionary<string, Size2D> Sizes = new Dictionary<string, Size2D>
+        internal static readonly Dictionary<string, Size2D> Sizes = new Dictionary<string, Size2D>
         {
             { "small", new Size2D(480, 270) },
             { "medium", new Size2D(640, 360) },
@@ -257,7 +257,7 @@ namespace Notifier
 
         // A second window needs a constructor the Tizen 4 build target does not
         // declare, so look for it on the TV. Null where there is none.
-        private static Window NewWindow(int x, int y, int width, int height)
+        internal static Window NewWindow(int x, int y, int width, int height)
         {
             try
             {
@@ -282,7 +282,7 @@ namespace Notifier
             }
         }
 
-        private static void MakeNotification(Window window)
+        internal static void MakeNotification(Window window)
         {
             Try("type", () => window.Type = WindowType.Notification);
             Try("level", () => window.SetNotificationLevel(NotificationLevel.High));
@@ -300,13 +300,13 @@ namespace Notifier
             Try("focus", () => window.SetAcceptFocus(false));
         }
 
-        private static void Idle(Window window) => Try("idle", () =>
+        internal static void Idle(Window window) => Try("idle", () =>
         {
             window.WindowSize = new Size2D(1, 1);
             window.WindowPosition = new Position2D(0, 0);
         });
 
-        private static void Grow(Window window) => Try("grow", () =>
+        internal static void Grow(Window window) => Try("grow", () =>
         {
             window.WindowPosition = new Position2D(0, 0);
             window.WindowSize = new Size2D(ScreenWidth, ScreenHeight);
@@ -487,7 +487,7 @@ namespace Notifier
             return null;
         }
 
-        private static void Visible(View view, bool visible)
+        internal static void Visible(View view, bool visible)
         {
             if (visible)
             {
@@ -499,7 +499,7 @@ namespace Notifier
             }
         }
 
-        private static void Delete(string path)
+        internal static void Delete(string path)
         {
             if (path != null)
             {
@@ -507,7 +507,7 @@ namespace Notifier
             }
         }
 
-        private static void Try(string what, Action action)
+        internal static void Try(string what, Action action)
         {
             try
             {

@@ -22,6 +22,7 @@ from .sdb import (
     generate_key,
     needs_device_profile,
 )
+from .settings import TvSetting
 from .tv import SamsungTV
 from .wol import send_magic_packet
 
@@ -45,6 +46,7 @@ __all__ = [
     "SdbClient",
     "SdbConnectionError",
     "SdbError",
+    "TvSetting",
     "generate_key",
     "needs_device_profile",
     "parse_app_list",

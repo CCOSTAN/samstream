@@ -24,11 +24,16 @@ import time
 import zipfile
 from dataclasses import dataclass
 from http import HTTPStatus
+from typing import Any
+from urllib.parse import urlsplit
 
 import aiohttp
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from yarl import URL
+
+from .const import NOTIFICATION_ICONS
+from .validation import vol
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,8 +63,63 @@ CAMERA_FIELDS = (
     "text_position",
     "text_size",
 )
+# The still picture request's fields, in the order the notifier signs them.
+IMAGE_FIELDS = (
+    "corner",
+    "size",
+    "seconds",
+    "url",
+    "title",
+    "message",
+    "fit",
+    "icon",
+    "chime",
+)
 # The caption has room for two lines; longer text would only bloat the URL.
 _MAX_TEXT = 300
+# A picture's address travels inside the signed request, so it is kept short.
+_MAX_IMAGE_URL = 2048
+
+
+def notification_icon(value: Any) -> str:
+    """Validate `show_notification`'s `icon`: a bundled picture's name, or empty."""
+    if value in ("", None):
+        return ""
+    if value in NOTIFICATION_ICONS:
+        return str(value)
+    msg = f"icon must be one of: {', '.join(NOTIFICATION_ICONS)}"
+    raise vol.Invalid(msg)
+
+
+def notification_image(value: Any) -> str:
+    """Validate `show_notification`'s `image`: an http or https address, or empty.
+
+    The TV downloads it, so only those two schemes make sense; `file:`,
+    `javascript:` and the like are refused here, before anything is signed.
+    Addresses on the home network are the normal case (a camera snapshot), so
+    private ranges are deliberately allowed.
+    """
+    if value in ("", None):
+        return ""
+    text = str(value).strip()
+    problem = None
+    host = None
+    scheme = ""
+    if len(text) > _MAX_IMAGE_URL:
+        problem = f"image address is longer than {_MAX_IMAGE_URL} characters"
+    elif any(char.isspace() or not char.isprintable() for char in text):
+        problem = "image address must not contain spaces or control characters"
+    else:
+        try:
+            parts = urlsplit(text)
+            scheme, host = parts.scheme, parts.hostname
+        except ValueError:
+            problem = "image is not a valid address"
+    if problem is None and (scheme not in ("http", "https") or not host):
+        problem = "image must be an http:// or https:// address"
+    if problem is not None:
+        raise vol.Invalid(problem)
+    return text
 
 
 def _signature(secret: str, parts: list[str]) -> str:
@@ -131,6 +191,27 @@ def signed_camera_url(
     )
 
 
+def signed_image_url(
+    host: str, secret: str, view: dict[str, str], *, now: float | None = None
+) -> URL:
+    """Build the signed POST URL that shows a still picture (`IMAGE_FIELDS`).
+
+    It lives under `/camera/` so a notifier without it answers 404 before
+    anything else, and the caller falls back to the plain notification.
+    """
+    query = {key: view[key] for key in IMAGE_FIELDS}
+    query["title"] = query["title"][:_MAX_TEXT]
+    query["message"] = query["message"][:_MAX_TEXT]
+    return _signed_url(
+        host,
+        secret,
+        "/camera/image",
+        ["camera/image", *query.values()],
+        query,
+        now=now,
+    )
+
+
 async def _async_camera_post(hass: HomeAssistant, host: str, url: URL) -> bool:
     session = async_get_clientsession(hass)
     try:
@@ -151,6 +232,17 @@ async def async_show_camera(
 ) -> bool:
     """Show a camera in a corner of the TV; True when the notifier accepted it."""
     return await _async_camera_post(hass, host, signed_camera_url(host, secret, view))
+
+
+async def async_show_image(
+    hass: HomeAssistant, host: str, secret: str, view: dict[str, str]
+) -> bool:
+    """Show a still picture in a box on the TV; True when the notifier took it.
+
+    True means the request was accepted, not that the picture was fetched: if the
+    TV cannot fetch it, the notifier posts the ordinary notification itself.
+    """
+    return await _async_camera_post(hass, host, signed_image_url(host, secret, view))
 
 
 async def async_camera_message(

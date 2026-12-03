@@ -2,6 +2,58 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## Unreleased
+
+### ⚙️ TV settings on request
+
+- **New:** a **Refresh TV settings** button (in the device's Diagnostic section, beside the settings sensors) and a `samstream.refresh_settings` action read the
+  TV's Quick Settings once, over the same connection the SmartThings app uses, and return them.
+  Nothing is polled.
+- **New:** **Energy saving (TV menu)** shows the TV's *Energy Saving Solution* setting as of the
+  last refresh, with a `last_refreshed` attribute. A diagnostic **TV settings** sensor holds
+  the rest (sound mode, sound output, AI mode, game mode, sleep timer, subtitles, brightness,
+  and picture mode when the TV sends it).
+- **Changed:** the older energy-saving sensor is now named **Energy saving mode (SmartThings)**.
+  It is a SmartThings field and does not follow the menu setting. While the TV is off it now
+  shows what the TV last reported instead of going unavailable.
+- **New:** every Quick Settings item now has its own diagnostic sensor (picture mode,
+  brightness, sound mode, sound output, AI mode, game mode, subtitles, Auracast, sleep timer,
+  audio language), enabled but hidden from default dashboards. Items the TV greys out are included, with `dimmed` and
+  `placeholder` attributes: a placeholder is a single greyed-out option, which may be a
+  stand-in rather than the real value. A stand-in never replaces a real value.
+- **Changed:** **Remote battery** is disabled by default. The tested TVs list it but never
+  answer it, even with the TV on.
+- **Changed:** **Wi-Fi signal** and **Developer host** are enabled by default for new installs.
+
+### 🔔 Pictures in notifications
+
+- **New:** `samstream.show_notification` takes an optional `icon` and `image`
+  ([#10](https://github.com/Mrslimon/samstream/issues/10)).
+  - `icon` chooses a bundled picture: `samstream` (the default), `rocket`, `camera`, `leak`,
+    `door`, `window`, `washer`, `doorbell`, `motion`, `smoke`, `fire`, `bell`, `warning`, `info`,
+    `bulb`, `thermometer`, `package`, `kitchen` or `car`. Most are full colour.
+  - `image` is an `http://` or `https://` address the TV downloads and shows instead, such as a
+    camera snapshot. If the TV cannot fetch it, the icon is shown. Other kinds of address are
+    refused.
+- **New:** `image_size` (`thumbnail`, `small`, `medium` or `large`), `image_position` (the four
+  corners or `center`), `image_fit` (`contain`, `cover` or `fill`), `chime` and `duration` show
+  the picture big, in a card that looks like Samsung's own toast, instead of the notification's
+  small thumbnail. The card plays the TV's own notification sound (`chime: false` turns it
+  off). If the TV cannot fetch the picture, or its app is too old, you get the ordinary
+  notification with the icon. Over the Home screen the card made a Frame leave Home for Live TV, so
+  when the TV was on Home and left it for Samsung TV Plus or Live TV, Samstream presses Home
+  again a few seconds after the card (never if the TV was elsewhere, went to an app or input, or
+  you moved on yourself).
+- **Changed:** the notifier on the TV stops a picture download after 8 MB or 8 seconds, no
+  longer freezes the screen while it waits, gives every picture and icon file a new name, and
+  cleans up after itself: its files in the TV's data folder are wiped at start and trimmed after
+  every notification (at most 12 files, 32 MB, 5 minutes).
+- The new pictures live in the notifier on the TV. After updating, press **Install Samstream
+  app** once so the TV gets them; until then the icon names are accepted but show the logo.
+- The pictures are from [Fluent UI Emoji](https://github.com/microsoft/fluentui-emoji) and
+  [Tabler Icons](https://github.com/tabler/tabler-icons), both MIT. The old `info` picture was
+  the Samstream logo and is now an information sign.
+
 ## 0.4.3 (2026-12-02)
 
 0.4.0 to 0.4.3 all came out today, so this lists what changed since the 0.4.0 betas. If you

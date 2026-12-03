@@ -32,6 +32,7 @@ from .exceptions import (
 from .lounge import play_youtube
 from .models import AppStatus, DeviceInfo
 from .redact import hide_tokens_in_logs
+from .settings import SettingsChannel, TvSetting
 from .upnp import RenderingControl
 from .wol import DEFAULT_TARGET, send_magic_packet
 
@@ -94,6 +95,8 @@ class SamsungTV:
         self.rendering = RenderingControl(host, session)
         self._remote: SamsungTVWSAsyncRemote | None = None
         self._remote_lock = asyncio.Lock()
+        # One Quick Settings read at a time (a button press and an action at once).
+        self._settings_lock = asyncio.Lock()
         self._rest_slots = asyncio.Semaphore(REST_CONCURRENCY)
         # Apps the TV last called running: the one on screen is always among them.
         self._running_apps: set[str] = set()
@@ -445,6 +448,22 @@ class SamsungTV:
             timeout=self._timeout,
             on_token=self._keep_token,
         )
+
+    async def read_settings(self) -> dict[str, TvSetting]:
+        """Read the TV's Quick Settings (Energy Saving Solution, modes, ...).
+
+        Opens the settings channel for this one read and closes it again; see
+        `aiosamstream.settings`. Raises `SamstreamConnectionError` when the TV
+        does not accept it (off, or in standby without network).
+        """
+        async with self._settings_lock:
+            return await SettingsChannel(
+                self.host,
+                self._session,
+                token=self._token,
+                name=self._name,
+                on_token=self._keep_token,
+            ).read()
 
     async def get_art_mode(self) -> bool:
         """Report whether Art Mode is on now (Frame TVs)."""

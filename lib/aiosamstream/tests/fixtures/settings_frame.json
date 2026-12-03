@@ -1,0 +1,288 @@
+{
+ "_source": "55\" The Frames via com.samsung.tv.mobilebff, 2026-12-03 16:32:17 (Wi-Fi name replaced, clients removed)",
+ "reply": [
+  {
+   "id": "s/setting.layer.more",
+   "current_element_index": "0",
+   "elements": [
+    {
+     "id": "s/setting.layer.more",
+     "subTitle": "All Settings",
+     "dim": "false",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting/Eden QuickSetting/144_all_settings.json",
+     "actionType": "deeplink"
+    }
+   ]
+  },
+  {
+   "id": "s/setting.layer.picture_setup",
+   "current_element_index": "0",
+   "elements": [
+    {
+     "id": "s/setting.layer.picture_setup",
+     "title": "Brightness",
+     "subTitle": "50/50",
+     "dim": "true",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting/Eden QuickSetting/202_picturemode_Brightness.json",
+     "actionType": "deeplink"
+    }
+   ]
+  },
+  {
+   "id": "s/setting.layer.picturemode",
+   "current_element_index": "0",
+   "elements": [
+    {
+     "id": "s/setting.layer.picturemode@Standard",
+     "title": "Picture Mode",
+     "subTitle": "Standard",
+     "dim": "true",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting/Eden QuickSetting/09_picturemode_Standard.json",
+     "actionType": "toggle"
+    }
+   ]
+  },
+  {
+   "id": "s/setting.layer.soundmode",
+   "current_element_index": "0",
+   "elements": [
+    {
+     "id": "s/setting.layer.soundmode@Standard",
+     "title": "Sound Mode",
+     "subTitle": "Standard",
+     "dim": "false",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting/Eden QuickSetting/87_AI_sound mode_standard.json",
+     "actionType": "toggle"
+    },
+    {
+     "id": "s/setting.layer.soundmode@Amplify",
+     "title": "Sound Mode",
+     "subTitle": "Amplify",
+     "dim": "false",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting/Eden QuickSetting/89_AI_sound mode_amplify.json",
+     "actionType": "toggle"
+    }
+   ]
+  },
+  {
+   "id": "s/setting.layer.soundoutput",
+   "current_element_index": "0",
+   "elements": [
+    {
+     "id": "s/setting.layer.soundoutput",
+     "title": "Sound Output",
+     "subTitle": "TV Speaker",
+     "dim": "false",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//VD_ICONS/i_icon_device_m_tv.svg",
+     "actionType": "list"
+    }
+   ]
+  },
+  {
+   "id": "s/setting.layer.aitech",
+   "current_element_index": "1",
+   "elements": [
+    {
+     "id": "s/setting.layer.aitech",
+     "title": "AI Mode",
+     "subTitle": "Off",
+     "dim": "false",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting.aitech/91_AI_intelligence_off.json"
+    },
+    {
+     "id": "s/setting.layer.aitech",
+     "title": "AI Mode",
+     "subTitle": "On",
+     "dim": "false",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting.aitech/90_AI_intelligence_on.json"
+    }
+   ]
+  },
+  {
+   "id": "s/setting.layer.bt_devices",
+   "current_element_index": "0",
+   "elements": [
+    {
+     "id": "s/setting.layer.bt_devices",
+     "title": "Bluetooth",
+     "dim": "false",
+     "icon": "/usr/apps/com.samsung.tv.coba.setting.btdevicelist/shared/res/Eden QuickSetting/160_bt_connection.json"
+    }
+   ]
+  },
+  {
+   "id": "s/setting.layer.network",
+   "current_element_index": "0",
+   "elements": [
+    {
+     "id": "s/setting.layer.network",
+     "title": "Wi-Fi",
+     "subTitle": "Home Wi-Fi",
+     "dim": "false",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting.networksettings//35_network_Connected Level4.json"
+    }
+   ]
+  },
+  {
+   "id": "s/setting.layer.multiview",
+   "current_element_index": "0",
+   "elements": [
+    {
+     "id": "s/setting.layer.multiview",
+     "subTitle": "Multi View",
+     "dim": "false",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting/Eden QuickSetting/161_multiview.json",
+     "actionType": "deeplink"
+    }
+   ]
+  },
+  {
+   "id": "s/setting.layer.gamemode",
+   "current_element_index": "0",
+   "elements": [
+    {
+     "id": "s/setting.layer.gamemode@Off",
+     "title": "Game Mode",
+     "subTitle": "Off",
+     "dim": "true",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting/Eden QuickSetting/57_gamemode_Off.json",
+     "actionType": "toggle"
+    },
+    {
+     "id": "s/setting.layer.gamemode@On",
+     "title": "Game Mode",
+     "subTitle": "On",
+     "dim": "true",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting/Eden QuickSetting/56_gamemode_On.json",
+     "actionType": "toggle"
+    }
+   ]
+  },
+  {
+   "id": "s/setting.layer.subtitle",
+   "current_element_index": "0",
+   "elements": [
+    {
+     "id": "s/setting.layer.subtitle",
+     "title": "Subtitle",
+     "subTitle": "Preferred",
+     "dim": "false",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting/Eden QuickSetting/48_caption_On.json",
+     "actionType": "list"
+    }
+   ]
+  },
+  {
+   "id": "s/setting.layer.audiolang",
+   "current_element_index": "0",
+   "elements": [
+    {
+     "id": "s/setting.layer.audiolang@0",
+     "title": "Audio Language",
+     "subTitle": "Undefined",
+     "dim": "true",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting/Eden QuickSetting/47_audio language_Primary.json",
+     "actionType": "toggle"
+    }
+   ]
+  },
+  {
+   "id": "s/setting.layer.energysavingsolution",
+   "current_element_index": "1",
+   "elements": [
+    {
+     "id": "s/setting.layer.energysavingsolution",
+     "title": "Energy Saving Solution",
+     "subTitle": "Off",
+     "dim": "false",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting/Eden QuickSetting/177_energy_saving_solution_off.json",
+     "actionType": "toggle"
+    },
+    {
+     "id": "s/setting.layer.energysavingsolution",
+     "title": "Energy Saving Solution",
+     "subTitle": "On",
+     "dim": "false",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting/Eden QuickSetting/176_energy_saving_solution_on.json",
+     "actionType": "toggle"
+    }
+   ]
+  },
+  {
+   "id": "s/setting.layer.support",
+   "current_element_index": "0",
+   "elements": [
+    {
+     "id": "s/setting.layer.support",
+     "subTitle": "Support",
+     "dim": "false",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting/Eden QuickSetting/149_support.json"
+    }
+   ]
+  },
+  {
+   "id": "s/setting.layer.sleeptimer",
+   "current_element_index": "0",
+   "elements": [
+    {
+     "id": "s/setting.layer.sleeptimer@TimerOff",
+     "title": "Sleep Timer",
+     "subTitle": "Off",
+     "dim": "false",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting/Eden QuickSetting/55_sleeptimer_Off.json",
+     "actionType": "toggle"
+    },
+    {
+     "id": "s/setting.layer.sleeptimer@Timer30Min",
+     "title": "Sleep Timer",
+     "subTitle": "30 min",
+     "dim": "false",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting/Eden QuickSetting/54_sleeptimer_On.json",
+     "actionType": "toggle"
+    },
+    {
+     "id": "s/setting.layer.sleeptimer@Timer60Min",
+     "title": "Sleep Timer",
+     "subTitle": "60 min",
+     "dim": "false",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting/Eden QuickSetting/54_sleeptimer_On.json",
+     "actionType": "toggle"
+    },
+    {
+     "id": "s/setting.layer.sleeptimer@Timer120Min",
+     "title": "Sleep Timer",
+     "subTitle": "120 min",
+     "dim": "false",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting/Eden QuickSetting/54_sleeptimer_On.json",
+     "actionType": "toggle"
+    },
+    {
+     "id": "s/setting.layer.sleeptimer@Timer180Min",
+     "title": "Sleep Timer",
+     "subTitle": "180 min",
+     "dim": "false",
+     "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting/Eden QuickSetting/54_sleeptimer_On.json",
+     "actionType": "toggle"
+    }
+   ]
+  }
+ ],
+ "updates": [
+  [
+   {
+    "id": "s/setting.layer.picture_setup",
+    "current_element_index": "0",
+    "elements": [
+     {
+      "id": "s/setting.layer.picture_setup",
+      "title": "Brightness",
+      "subTitle": "25/50",
+      "dim": "true",
+      "icon": "/usr/apps/com.samsung.tv.theme-resource/shared/res//com.samsung.tv.coba.setting/Eden QuickSetting/202_picturemode_Brightness.json",
+      "actionType": "deeplink"
+     }
+    ]
+   }
+  ]
+ ]
+}

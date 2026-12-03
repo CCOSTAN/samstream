@@ -42,11 +42,15 @@ from .const import (
     CORNERS,
     DOMAIN,
     ISSUE_OCF_RELEASE,
+    MAX_CORNER_SECONDS,
+    NOTIFICATION_IMAGE_POSITIONS,
+    NOTIFICATION_IMAGE_SIZES,
     TV_CORNERS,
 )
 from .coordinator import SamstreamCoordinator
 from .frontend import async_setup_frontend
 from .installer import async_bundled_version
+from .notifier import notification_icon, notification_image
 from .ocf import async_get_service as async_get_ocf_service
 from .onboard_tool import SamstreamOnboardToolView
 from .signin import SamstreamSignInView
@@ -176,6 +180,17 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         schema={
             vol.Required("message"): cv.string,
             vol.Optional("title", default=""): cv.string,
+            vol.Optional("icon", default=""): notification_icon,
+            vol.Optional("image", default=""): notification_image,
+            vol.Optional("image_size", default="thumbnail"): vol.In(
+                NOTIFICATION_IMAGE_SIZES
+            ),
+            vol.Optional("image_position"): vol.In(NOTIFICATION_IMAGE_POSITIONS),
+            vol.Optional("image_fit"): vol.In(CORNER_FITS),
+            vol.Optional("chime", default=True): cv.boolean,
+            vol.Optional("duration"): vol.All(
+                vol.Coerce(float), vol.Range(min=1, max=MAX_CORNER_SECONDS)
+            ),
         },
         func="async_show_notification",
     )
@@ -324,6 +339,15 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         },
         func="async_local_control_request",
         supports_response=SupportsResponse.ONLY,
+    )
+    service.async_register_platform_entity_service(
+        hass,
+        DOMAIN,
+        "refresh_settings",
+        entity_domain=MEDIA_PLAYER_DOMAIN,
+        schema={},
+        func="async_refresh_settings",
+        supports_response=SupportsResponse.OPTIONAL,
     )
     return True
 
