@@ -2,7 +2,7 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
-## Unreleased
+## 0.4.4 (2026-12-03)
 
 ### ⚙️ TV settings on request
 
