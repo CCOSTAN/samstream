@@ -31,6 +31,7 @@ import asyncio
 import base64
 import contextlib
 import json
+import logging
 import re
 import time
 import uuid
@@ -64,7 +65,11 @@ _OK = "100"
 PRIVATE_TILES = frozenset({"network", "bt_devices", "more", "support", "multiview"})
 _ON_OFF_ICON = re.compile(r"_(on|off)(?:\.[a-z]+)?$", re.IGNORECASE)
 
+_LOGGER = logging.getLogger(__name__)
+
 READY_TIMEOUT = 10.0
+# After `ms.channel.connect`, how long to wait for `ms.channel.ready` before asking.
+_READY_GRACE = 3.0
 REPLY_TIMEOUT = 10.0
 # Keep merging `event.setting.update` until none came for QUIET seconds (the
 # largest gap seen was 1.3 s), but stop after COLLECT_LIMIT in any case.
@@ -368,19 +373,46 @@ class SettingsChannel:
         return frame
 
     async def _wait_ready(self, ws: aiohttp.ClientWebSocketResponse) -> None:
-        """Wait for our own `ms.channel.connect`, then its `ms.channel.ready`."""
+        """Wait for our own `ms.channel.connect`, then its `ms.channel.ready`.
+
+        Some TVs (a 2022 Q70BA, issue #9) never send `ms.channel.ready`. If
+        `connect` came and `ready` does not within a few seconds, go on: the
+        request is harmless and a TV that is not ready simply does not answer.
+        Every event name is logged (never its data, which holds the token).
+        """
         connected = False
+        seen: list[str] = []
+        deadline = READY_TIMEOUT
         try:
-            async with asyncio.timeout(READY_TIMEOUT):
+            async with asyncio.timeout(deadline):
                 while True:
-                    frame = await self._receive(ws)
+                    try:
+                        frame = await asyncio.wait_for(
+                            self._receive(ws),
+                            _READY_GRACE if connected else deadline,
+                        )
+                    except TimeoutError:
+                        if connected:
+                            _LOGGER.debug(
+                                "%s sent no ms.channel.ready after connect "
+                                "(events: %s); asking anyway",
+                                self._host,
+                                seen,
+                            )
+                            return
+                        raise
                     event = frame.get("event")
+                    if event:
+                        seen.append(str(event))
                     if event == "ms.channel.connect":
                         connected = True
                         self._report_token(frame)
                     elif event == "ms.channel.ready" and connected:
                         return
         except TimeoutError as err:
+            _LOGGER.debug(
+                "Settings channel on %s timed out; events seen: %s", self._host, seen
+            )
             msg = f"The settings channel on {self._host} never became ready"
             raise SamstreamTimeoutError(msg) from err
 

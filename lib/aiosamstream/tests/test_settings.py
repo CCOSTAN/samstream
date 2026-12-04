@@ -269,6 +269,18 @@ async def test_never_ready_times_out() -> None:
         await _tv(FakeChannel(FRAME, hello=[])).read_settings()
 
 
+async def test_connect_without_ready_asks_anyway(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A TV that sends `connect` but never `ready` (issue #9) still gets asked."""
+    monkeypatch.setattr("aiosamstream.settings._READY_GRACE", 0.05)
+    hello = [{"event": "ms.channel.connect", "data": {"id": "c1"}}]
+    channel = FakeChannel(FRAME, hello=hello)
+    settings = await _tv(channel).read_settings()
+    assert settings
+    assert channel.sent  # the request went out without waiting for `ready`
+
+
 async def test_no_answer_times_out() -> None:
     channel = FakeChannel(None)
     with pytest.raises(SamstreamTimeoutError, match="No settings"):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import logging
 import time
 from collections.abc import Callable, Iterable, Sequence
 
@@ -54,6 +55,8 @@ SLOW_SWEEP_SECONDS = 5.0
 FULL_SWEEP_WAIT = 30.0
 
 _CONNECTION_ERRORS = (ConnectionFailure, OSError, WebSocketException, TimeoutError)
+
+_LOGGER = logging.getLogger(__name__)
 
 
 # A long press of Power: how a Frame's remote turns it fully off.
@@ -581,6 +584,14 @@ class SamsungTV:
         )
 
     def _new_remote(self) -> SamsungTVWSAsyncRemote:
+        _LOGGER.debug(
+            "Opening the remote channel on %s as %r with %s",
+            self.host,
+            self._name,
+            "a saved pairing token"
+            if self._token
+            else "no pairing token (the TV will ask the viewer to allow it)",
+        )
         return SamsungTVWSAsyncRemote(
             host=self.host,
             port=WS_PORT_SECURE,
@@ -602,6 +613,12 @@ class SamsungTV:
         """Use a token the TV handed out from now on, and report a new one."""
         if not token or token == self._token:
             return
+        _LOGGER.debug(
+            "%s %s a pairing token for %r",
+            self.host,
+            "handed out a new" if self._token else "handed out the first",
+            self._name,
+        )
         self._token = token
         if self._on_token is not None:
             self._on_token(token)

@@ -2,6 +2,15 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.5b3 (2026-12-04, beta)
+
+### 🪵 Debug logs that say why
+
+- **Fixed:** local control (OCF) on 2018 TVs that stop answering on port 5683. Samstream now also talks to the port the TV answers a multicast search from, looks up the secure port and device ID again after you type the PIN, and no longer reports a release as done while the TV still has an owner (#16).
+- **Changed:** if the TV's Quick Settings channel sends `connect` but never `ready` (a 2022 Q70BA did), Samstream asks for the input list anyway instead of giving up. The debug log now names every event the TV sent (#9).
+- **Changed:** the debug log now includes ffmpeg's last error lines when a camera picture or stream stops, with any token in the address hidden. A camera address with `access_token=` or `key=` is no longer written to the log (#15).
+- **Changed:** the debug log says, for each connection to the TV, whether Samstream used a saved pairing token and whether the TV handed out a new one. It helps to find out why some TVs ask for permission again (#11).
+
 ## 0.4.5b2 (2026-12-04, beta)
 
 ### 🎥 Camera streams that are not RTSP

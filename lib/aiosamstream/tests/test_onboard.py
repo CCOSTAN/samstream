@@ -185,3 +185,101 @@ def test_post_encodes_cbor_with_content_format() -> None:
 
     assert code == "2.04"
     assert cbor.loads(sent[0]) == {"cm": 1}
+
+
+def test_plain_request_falls_back_to_the_learned_reply_port(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A TV silent on 5683 still answers at its multicast reply's source port."""
+    sent: list[tuple[str, int]] = []
+    reply = onboard._build_coap(  # noqa: SLF001
+        0x45,
+        b"",
+        b"\x00\x01",
+        onboard._CON,  # noqa: SLF001
+        "/x",
+        b"",
+        None,
+    )
+
+    class FakeSocket:
+        def __init__(self, *_: object) -> None:
+            self.target: tuple[str, int] = ("", 0)
+
+        def settimeout(self, _t: float) -> None: ...
+
+        def sendto(self, _packet: bytes, target: tuple[str, int]) -> None:
+            self.target = target
+            sent.append(target)
+
+        def recvfrom(self, _n: int) -> tuple[bytes, tuple[str, int]]:
+            if self.target[1] == 5683:
+                raise TimeoutError
+            return reply, self.target
+
+        def close(self) -> None: ...
+
+    monkeypatch.setattr(onboard.socket, "socket", FakeSocket)
+    monkeypatch.setitem(onboard._REPLY_PORTS, "192.0.2.9", 40123)  # noqa: SLF001
+    assert onboard._plain_request("192.0.2.9", onboard.DOXM, GET) is not None  # noqa: SLF001
+    assert sent == [("192.0.2.9", 5683), ("192.0.2.9", 40123)]
+
+
+def test_onboard_tv_rediscovers_after_the_pin(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The port and UUID read before the PIN was typed are only a fallback."""
+    seen: list[tuple[int, str]] = []
+    monkeypatch.setattr(onboard, "discover", lambda _ip: (58201, "new-uuid"))
+
+    def stop(_ip: str, port: int, _pin: str, uuid: str, _obt: str) -> bytes:
+        seen.append((port, uuid))
+        msg = "stop here"
+        raise OcfOnboardError(msg)
+
+    monkeypatch.setattr(onboard, "_take_ownership", stop)
+    with pytest.raises(OcfOnboardError):
+        onboard.onboard_tv(
+            "192.0.2.1",
+            "12345678",
+            obt_uuid="o",
+            ca_der=b"",
+            cloud_uuid="c",
+            cis="x",
+            access_token="t",
+            device_uuid="old-uuid",
+            secure_port=44071,
+        )
+    assert seen == [(58201, "new-uuid")]
+
+    def silent(_ip: str) -> tuple[int, str]:
+        msg = "silent"
+        raise OcfOnboardError(msg)
+
+    seen.clear()
+    monkeypatch.setattr(onboard, "discover", silent)
+    with pytest.raises(OcfOnboardError):
+        onboard.onboard_tv(
+            "192.0.2.1",
+            "12345678",
+            obt_uuid="o",
+            ca_der=b"",
+            cloud_uuid="c",
+            cis="x",
+            access_token="t",
+            device_uuid="old-uuid",
+            secure_port=44071,
+        )
+    assert seen == [(44071, "old-uuid")]
+
+
+def test_release_is_not_reported_while_the_tv_still_has_an_owner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = SimpleNamespace(close=lambda: None)
+    coap = SimpleNamespace(post=lambda *_a, **_k: "2.04")
+    monkeypatch.setattr(onboard, "_open_owner", lambda *_a: (session, coap))
+    monkeypatch.setattr(onboard, "_is_unowned", lambda _ip: False)
+    monkeypatch.setattr(onboard.time, "sleep", lambda _s: None)
+    with pytest.raises(OcfOnboardError, match="still reports an owner"):
+        onboard.release_tv("192.0.2.1", "obt", "00" * 16, 44071)
+    monkeypatch.setattr(onboard, "_is_unowned", lambda _ip: True)
+    onboard.release_tv("192.0.2.1", "obt", "00" * 16, 44071)  # confirmed: no error

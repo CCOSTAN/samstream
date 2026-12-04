@@ -85,9 +85,16 @@ _AUDIO_START_TIMEOUT = 6.0
 _NO_SOUND_SECONDS = 3600.0
 
 
+# A camera URL can carry its key in the query (Eufy: `access_token=`).
+_TOKEN_IN_QUERY = re.compile(
+    r"((?:access_)?token|key|password|pwd|auth|signature|sig)=[^&\s\"']+", re.IGNORECASE
+)
+
+
 def _redact(source: str) -> str:
     """Hide credentials before a source can reach a log line or error message."""
-    return _CREDENTIALS_IN_URL.sub("//***@", source)
+    hidden = _CREDENTIALS_IN_URL.sub("//***@", source)
+    return _TOKEN_IN_QUERY.sub(r"\1=***", hidden)
 
 
 def stream_name(source: str) -> str:
@@ -284,15 +291,12 @@ class SamstreamMjpegView(HomeAssistantView):
         if not source:
             return web.Response(status=HTTPStatus.NOT_FOUND)
         size = request.query.get("size", "")
-        process = await asyncio.create_subprocess_exec(
-            *mjpeg_args(
+        process = await _start_ffmpeg(
+            mjpeg_args(
                 source,
                 PICTURE_SIZES.get(size, PICTURE_SIZES["medium"]),
                 request.query.get("fit", "contain"),
-            ),
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
+            )
         )
         response = web.StreamResponse(
             headers={
@@ -312,7 +316,12 @@ class SamstreamMjpegView(HomeAssistantView):
             with contextlib.suppress(ProcessLookupError):
                 process.kill()
             await process.wait()
-            _LOGGER.debug("TV picture stream from %s ended", _redact(source))
+            await asyncio.sleep(0)  # let the error reader see the last bytes
+            _LOGGER.debug(
+                "TV picture stream from %s ended (ffmpeg said: %s)",
+                _redact(source),
+                _redact(_ffmpeg_said(process)) or "nothing",
+            )
         return response
 
 
@@ -478,13 +487,38 @@ def transcode_args(source: str, *, audio: bool = False) -> list[str]:
     ]
 
 
+_STDERR_TAIL = 2000
+
+
+async def _keep_tail(stream: asyncio.StreamReader | None, tail: bytearray) -> None:
+    """Read ffmpeg's error output to the end, keeping only the last bytes."""
+    if stream is None:
+        return
+    while chunk := await stream.read(4096):
+        tail += chunk
+        del tail[:-_STDERR_TAIL]
+
+
 async def _start_ffmpeg(args: list[str]) -> asyncio.subprocess.Process:
-    return await asyncio.create_subprocess_exec(
+    """Start ffmpeg; its error output is kept for `_ffmpeg_said`."""
+    process = await asyncio.create_subprocess_exec(
         *args,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
     )
+    tail = bytearray()
+    process.samstream_tail = tail  # type: ignore[attr-defined]
+    process.samstream_reader = asyncio.ensure_future(  # type: ignore[attr-defined]
+        _keep_tail(getattr(process, "stderr", None), tail)
+    )
+    return process
+
+
+def _ffmpeg_said(process: asyncio.subprocess.Process) -> str:
+    """Return the last lines ffmpeg printed on its error output, for the debug log."""
+    tail = getattr(process, "samstream_tail", b"")
+    return bytes(tail).decode("utf-8", "replace").strip()[-500:]
 
 
 async def _kill(process: asyncio.subprocess.Process) -> None:
@@ -618,10 +652,15 @@ async def _serve(
     try:
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     finally:
-        _LOGGER.debug("TV stream from %s ended", _redact(source))
         for task in tasks:
             task.cancel()
         await _kill(process)
+        await asyncio.sleep(0)  # let the error reader see the last bytes
+        _LOGGER.debug(
+            "TV stream from %s ended (ffmpeg said: %s)",
+            _redact(source),
+            _redact(_ffmpeg_said(process)) or "nothing",
+        )
         for task in tasks:
             with contextlib.suppress(
                 asyncio.CancelledError, asyncio.IncompleteReadError, ConnectionError

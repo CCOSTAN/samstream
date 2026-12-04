@@ -262,6 +262,12 @@ class _SecureCoap:
         return code
 
 
+# Some TVs (a 2018 NU8002 in issue #16) stop answering unicast on 5683 but still
+# answer a multicast `/oic/res` from a random high port, and that port takes
+# plain unicast too (docs/ocf-local-protocol.md section 2). Remember it per TV.
+_REPLY_PORTS: dict[str, int] = {}
+
+
 def _plain_request(
     ip: str, href: str, code: int, payload: bytes | None = None, timeout: float = 4.0
 ) -> _Reply | None:
@@ -269,15 +275,23 @@ def _plain_request(
     packet = _build_coap(
         code, b"", os.urandom(2), _CON, href, payload, None, cfmt=_OXM_CBOR
     )
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.settimeout(timeout)
-    try:
-        sock.sendto(packet, (ip, _PLAIN_PORT))
-        datagram, _ = sock.recvfrom(8192)
-    except (TimeoutError, OSError):
+    ports = [_PLAIN_PORT]
+    if (alt := _REPLY_PORTS.get(ip)) is not None:
+        ports.append(alt)
+    datagram = None
+    for port in ports:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.settimeout(timeout / len(ports))
+        try:
+            sock.sendto(packet, (ip, port))
+            datagram, _ = sock.recvfrom(8192)
+            break
+        except (TimeoutError, OSError):
+            continue
+        finally:
+            sock.close()
+    if datagram is None:
         return None
-    finally:
-        sock.close()
     try:
         return _parse_coap(datagram)
     except CoapError:
@@ -331,6 +345,10 @@ def discover(ip: str) -> tuple[int, str]:
         msg = f"could not find {ip}'s secure port; is the TV on and reachable?"
         raise OcfOnboardError(msg)
     doxm = _plain_request(ip, DOXM, GET)
+    if doxm is None:
+        # Silent on 5683: the multicast reply's source port may still answer.
+        _discover_multicast(ip)
+        doxm = _plain_request(ip, DOXM, GET)
     body = cbor.loads(doxm.payload) if doxm and doxm.payload else None
     device_uuid = body.get("deviceuuid") if isinstance(body, dict) else None
     if not isinstance(device_uuid, str):
@@ -357,6 +375,8 @@ def _discover_multicast(ip: str) -> int | None:
             except TimeoutError:
                 continue
             if source[0] == ip and (port := _scan_secure_port(datagram)) is not None:
+                if source[1] != _PLAIN_PORT:
+                    _REPLY_PORTS[ip] = source[1]
                 return port
     finally:
         sock.close()
@@ -430,10 +450,15 @@ def onboard_tv(  # noqa: PLR0913
     `access_token` the token the TV presents at sign-up. Returns the credential
     needed to control and later release the TV.
     """
-    if secure_port is None or device_uuid is None:
-        found_port, found_uuid = discover(ip)
-        secure_port = secure_port or found_port
-        device_uuid = device_uuid or found_uuid
+    # The secure port and the device UUID can change while the user reads and
+    # types the PIN (issue #16), so look again now. What the caller found
+    # earlier is only the fallback when the TV does not answer this time.
+    try:
+        secure_port, device_uuid = discover(ip)
+    except OcfOnboardError:
+        if secure_port is None or device_uuid is None:
+            raise
+        _LOGGER.debug("onboard: re-discovery failed; using the earlier port")
 
     owner_psk = _take_ownership(ip, secure_port, pin, device_uuid, obt_uuid)
     # The TV's embedded DTLS stack needs a moment after closing the PIN
@@ -641,11 +666,7 @@ def release_tv(
     back in short of a TV-side factory/network reset.
     """
     try:
-        if secure_port is None:
-            secure_port, _ = discover(ip)
-        session, coap, _ = _open(
-            ip, secure_port, _uuid16(obt_uuid), bytes.fromhex(owner_psk_hex)
-        )
+        session, coap = _open_owner(ip, obt_uuid, owner_psk_hex, secure_port)
     except Exception as err:  # re-raised below unless confirmed unowned
         if _is_unowned(ip):
             _LOGGER.debug("release: %s is already unowned: %s", ip, err)
@@ -656,6 +677,44 @@ def release_tv(
         )
         raise OcfOnboardError(msg) from err
     try:
-        coap.post(PSTAT, {"cm": 1})
+        code = coap.post(PSTAT, {"cm": 1})
     finally:
         session.close()
+    # A reply code alone proved nothing in issue #16: the TV stayed owned. Ask
+    # it, and only call this released once it says so.
+    for _ in range(3):
+        time.sleep(1)
+        if _is_unowned(ip):
+            return
+    msg = (
+        f"{ip} still reports an owner after the release request "
+        f"(reply {code}); it may still be owned by this Home Assistant"
+    )
+    raise OcfOnboardError(msg)
+
+
+def _open_owner(
+    ip: str, obt_uuid: str, owner_psk_hex: str, secure_port: int | None
+) -> tuple[DtlsPskClient, _SecureCoap]:
+    """Open the owner session; the stored port may be stale, so look again once."""
+    psk = bytes.fromhex(owner_psk_hex)
+    ports = [secure_port] if secure_port is not None else []
+    last: Exception | None = None
+    for attempt in range(2):
+        if attempt or not ports:
+            try:
+                fresh, _ = discover(ip)
+            except OcfOnboardError as err:
+                last = err
+                continue
+            if fresh not in ports:
+                ports.append(fresh)
+        for port in ports[-1:] if attempt else ports:
+            try:
+                session, coap, _ = _open(ip, port, _uuid16(obt_uuid), psk)
+            except Exception as err:  # noqa: BLE001
+                last = err
+            else:
+                return session, coap
+    msg = str(last) if last else "no secure port"
+    raise OcfOnboardError(msg)
