@@ -323,6 +323,17 @@ MJPEG_BOUNDARY = "ffmpeg"  # ffmpeg's mpjpeg muxer default
 PICTURE_SIZES = {"small": (480, 270), "medium": (640, 360), "large": (880, 496)}
 
 
+def _rtsp_args(source: str) -> list[str]:
+    """Ask for RTSP over TCP, only for RTSP sources.
+
+    ffmpeg refuses any other input (an HTTP or MPEG-TS stream, as Eufy gives)
+    with "Option rtsp_transport not found".
+    """
+    if source.lower().startswith(("rtsp://", "rtsps://")):
+        return ["-rtsp_transport", "tcp"]
+    return []
+
+
 def mjpeg_args(source: str, size: tuple[int, int], fit: str = "contain") -> list[str]:
     """Decode the restream to 8 JPEG frames a second at `size` (multipart).
 
@@ -352,8 +363,7 @@ def mjpeg_args(source: str, size: tuple[int, int], fit: str = "contain") -> list
         "500000",
         "-analyzeduration",
         "1000000",
-        "-rtsp_transport",
-        "tcp",
+        *_rtsp_args(source),
         "-i",
         source,
         "-an",
@@ -407,8 +417,7 @@ def ffmpeg_args(source: str, *, audio: bool = False) -> list[str]:
         "500000",
         "-analyzeduration",
         "1000000",
-        "-rtsp_transport",
-        "tcp",
+        *_rtsp_args(source),
         "-i",
         source,
         "-map",
@@ -442,8 +451,7 @@ def transcode_args(source: str, *, audio: bool = False) -> list[str]:
         "500000",
         "-analyzeduration",
         "1000000",
-        "-rtsp_transport",
-        "tcp",
+        *_rtsp_args(source),
         "-i",
         source,
         "-map",

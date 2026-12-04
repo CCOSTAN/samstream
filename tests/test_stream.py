@@ -29,9 +29,11 @@ from custom_components.samstream.stream_relay import (
     _NO_SOUND,
     _allowed,
     async_publish_stream,
+    ffmpeg_args,
     mjpeg_args,
     mse_codec,
     stream_name,
+    transcode_args,
 )
 from custom_components.samstream.tv_session import session_answer, signal_playing
 
@@ -731,6 +733,25 @@ def test_mjpeg_args_fit(fit: str, expected: str) -> None:
     assert expected in args[args.index("-vf") + 1]
     if fit == "fill":
         assert "pad=" not in args[args.index("-vf") + 1]
+
+
+@pytest.mark.parametrize(
+    ("source", "rtsp"),
+    [
+        ("rtsp://cam/stream", True),
+        ("RTSPS://cam/stream", True),
+        ("https://eufy.example/live.ts?token=abc", False),
+        ("http://cam/video.mjpg", False),
+    ],
+)
+def test_rtsp_transport_only_for_rtsp(source: str, rtsp: bool) -> None:
+    for args in (
+        mjpeg_args(source, (480, 270), "contain"),
+        ffmpeg_args(source),
+        transcode_args(source),
+    ):
+        assert ("-rtsp_transport" in args) is rtsp
+        assert args[args.index("-i") + 1] == source
 
 
 async def test_mjpeg_relay(
