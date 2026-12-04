@@ -744,7 +744,7 @@ def test_mjpeg_args_fit(fit: str, expected: str) -> None:
         ("http://cam/video.mjpg", False),
     ],
 )
-def test_rtsp_transport_only_for_rtsp(source: str, rtsp: bool) -> None:
+def test_rtsp_transport_only_for_rtsp(source: str, *, rtsp: bool) -> None:
     for args in (
         mjpeg_args(source, (480, 270), "contain"),
         ffmpeg_args(source),
