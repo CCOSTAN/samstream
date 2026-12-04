@@ -394,7 +394,13 @@ def mjpeg_args(source: str, size: tuple[int, int], fit: str = "contain") -> list
 # With sound, both tracks start from zero: some cameras (EZVIZ) stamp picture and
 # sound with unrelated clocks, which puts them hours apart or crashes the muxer.
 _COPY_FROM_ZERO = ["-bsf:v", "setts=pts=PTS-STARTPTS:dts=DTS-STARTPTS"]
-_ENCODE_FROM_ZERO = ["-vf", "setpts=PTS-STARTPTS"]
+# The re-encode must stay inside what a level 4.1 decoder accepts: a 2K doorbell
+# (2560x1920) labelled 4.1 plays as a black picture on the TV. Fit the video in
+# 1920x1080 (never enlarged, even sides) and make it plain 4:2:0 limited range.
+_ENCODE_FIT = (
+    "scale=w='min(1920,iw)':h='min(1080,ih)'"
+    ":force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p"
+)
 
 
 def _sound_args(*, audio: bool) -> list[str]:
@@ -475,7 +481,8 @@ def transcode_args(source: str, *, audio: bool = False) -> list[str]:
         "ultrafast",  # first picture in ~2.4 s instead of ~5.5 s (veryfast)
         "-tune",
         "zerolatency",
-        *(_ENCODE_FROM_ZERO if audio else []),
+        "-vf",
+        f"{'setpts=PTS-STARTPTS,' if audio else ''}{_ENCODE_FIT}",
         *_sound_args(audio=audio),
         "-f",
         "mp4",

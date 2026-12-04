@@ -2,6 +2,13 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.5b4 (2026-12-04, beta)
+
+### 🖼️ Black picture from 2K cameras
+
+- **Fixed:** a camera whose picture is larger than 1080p (a 2K doorbell at 2560x1920, for example) showed a black screen on some TVs even though Samstream reported a first frame. When Samstream has to re-encode the picture, it now fits it inside 1920x1080 as ordinary 4:2:0 video (#15).
+- **Fixed:** opening the Samstream app on the TV and pressing Play camera did nothing when no camera was set up. It now says where to add one (Configure → Cameras). The TV app is version 0.16.3, so open it once from Home Assistant to update it.
+
 ## 0.4.5b3 (2026-12-04, beta)
 
 ### 🪵 Debug logs that say why

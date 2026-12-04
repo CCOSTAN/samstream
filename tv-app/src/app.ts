@@ -399,6 +399,8 @@ export class App {
 
   private play(index: number): void {
     if (this.streams.length === 0) {
+      // Nothing to flip between yet: say so instead of doing nothing.
+      this.el.previewText.textContent = this.text.noCameras;
       return;
     }
     // Opening the camera from home / a notice starts with no control lit; moving

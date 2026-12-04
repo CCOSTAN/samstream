@@ -9,6 +9,7 @@ export interface Strings {
   statusConnected: string;
   statusOffline: string;
   previewIdle: string;
+  noCameras: string;
   infoTitle: string;
   infoText: string;
   playCamera: string;
@@ -32,6 +33,8 @@ const STRINGS: Record<Language, Strings> = {
     statusConnected: "Connected to Home Assistant",
     statusOffline: "Home Assistant is not reachable",
     previewIdle: "No camera playing",
+    noCameras:
+      "No cameras yet. In Home Assistant open Samstream → Configure → Cameras and add one.",
     infoTitle: "Your cameras on the big screen",
     infoText:
       "When the doorbell rings, Home Assistant opens the camera here, then takes you back to what you were watching.",
@@ -61,6 +64,8 @@ const STRINGS: Record<Language, Strings> = {
     statusConnected: "متصل بـ Home Assistant",
     statusOffline: "تعذّر الوصول إلى Home Assistant",
     previewIdle: "لا توجد كاميرا قيد التشغيل",
+    noCameras:
+      "لا توجد كاميرات بعد. في Home Assistant افتح Samstream ← إعدادات ← الكاميرات وأضف كاميرا.",
     infoTitle: "كاميراتك على الشاشة الكبيرة",
     infoText:
       "عند رنين جرس الباب يفتح Home Assistant الكاميرا هنا، ثم يعيدك إلى ما كنت تشاهده.",

@@ -754,6 +754,18 @@ def test_rtsp_transport_only_for_rtsp(source: str, *, rtsp: bool) -> None:
         assert args[args.index("-i") + 1] == source
 
 
+@pytest.mark.parametrize("audio", [False, True])
+def test_transcode_fits_video_for_the_tv(*, audio: bool) -> None:
+    """A 2K camera must be scaled down to 1080p 4:2:0 or the TV shows black."""
+    args = transcode_args("http://cam/live.h264", audio=audio)
+    vf = args[args.index("-vf") + 1]
+    assert "min(1920,iw)" in vf
+    assert "min(1080,ih)" in vf
+    assert vf.endswith("format=yuv420p")
+    assert vf.startswith("setpts=PTS-STARTPTS,") is audio
+    assert args.count("-vf") == 1
+
+
 async def test_mjpeg_relay(
     hass: HomeAssistant,
     setup_entry: MockConfigEntry,
