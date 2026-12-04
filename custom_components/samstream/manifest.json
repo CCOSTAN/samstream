@@ -25,7 +25,7 @@
     "samsungtvws"
   ],
   "requirements": [
-    "aiosamstream==0.4.5b1"
+    "aiosamstream==0.4.5b2"
   ],
   "ssdp": [
     {
@@ -33,5 +33,5 @@
       "manufacturer": "Samsung Electronics"
     }
   ],
-  "version": "0.4.5b1"
+  "version": "0.4.5b2"
 }

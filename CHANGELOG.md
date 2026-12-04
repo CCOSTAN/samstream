@@ -2,6 +2,12 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.5b2 (2026-12-04, beta)
+
+### 🎥 Camera streams that are not RTSP
+
+- **Fixed:** `samstream.play_stream` showed a blank corner box for cameras whose stream is an HTTP or MPEG-TS address (Eufy, for example). Samstream asked ffmpeg for RTSP over TCP on every source, and ffmpeg refuses that option on anything but RTSP. It is now only asked for `rtsp://` and `rtsps://` sources. Thanks to RedFred69 for the report and the fix (#13).
+
 ## 0.4.5b1 (2026-12-04, beta)
 
 ### 🔌 Input names and scrolling
