@@ -32,7 +32,7 @@ from .exceptions import (
 from .lounge import play_youtube
 from .models import AppStatus, DeviceInfo
 from .redact import hide_tokens_in_logs
-from .settings import SettingsChannel, TvSetting
+from .settings import SettingsChannel, TvSetting, TvSource
 from .upnp import RenderingControl
 from .wol import DEFAULT_TARGET, send_magic_packet
 
@@ -374,6 +374,24 @@ class SamsungTV:
             delay=0,
         )
 
+    async def scroll(self, direction: str, steps: int = 1) -> None:
+        """Turn the TV pointer's scroll wheel: `up` or `down`, `steps` notches."""
+        wheel = {"up": "MOUSE_WHEEL_FORWARD", "down": "MOUSE_WHEEL_BACKWARD"}[direction]
+        await self._send_commands(
+            [
+                RemoteControlCommand(
+                    {
+                        "Cmd": "Click",
+                        "DataOfCmd": wheel,
+                        "Option": False,
+                        "TypeOfRemote": "ProcessMouseDevice",
+                    }
+                )
+                for _ in range(steps)
+            ],
+            delay=0.05,
+        )
+
     async def click(self, button: str = "left") -> None:
         """Click with the TV's pointer: `left` or `right`."""
         cmd = {"left": "LeftClick", "right": "RightClick"}[button]
@@ -464,6 +482,29 @@ class SamsungTV:
                 name=self._name,
                 on_token=self._keep_token,
             ).read()
+
+    def _settings_channel(self) -> SettingsChannel:
+        return SettingsChannel(
+            self.host,
+            self._session,
+            token=self._token,
+            name=self._name,
+            on_token=self._keep_token,
+        )
+
+    async def read_sources(self) -> tuple[TvSource, ...]:
+        """List the TV's inputs under the names it shows (Live TV, "PC", HDMI1).
+
+        Only inputs that are live appear, named by the TV itself, so no local
+        control is needed. Same channel and errors as `read_settings`.
+        """
+        async with self._settings_lock:
+            return await self._settings_channel().read_sources()
+
+    async def launch_source(self, source_id: str) -> None:
+        """Switch to an input by the id `read_sources` returned."""
+        async with self._settings_lock:
+            await self._settings_channel().launch_source(source_id)
 
     async def get_art_mode(self) -> bool:
         """Report whether Art Mode is on now (Frame TVs)."""

@@ -822,7 +822,7 @@
     },
     "pointer": {
       "name": "Move pointer",
-      "description": "Moves the TV's pointer and/or clicks, in apps that show one (the web browser).",
+      "description": "Moves the TV's pointer, clicks and/or scrolls, in apps that show a pointer (the web browser).",
       "fields": {
         "move_x": {
           "name": "Move right",
@@ -835,6 +835,14 @@
         "click": {
           "name": "Click",
           "description": "Click after moving."
+        },
+        "scroll": {
+          "name": "Scroll",
+          "description": "Scroll the page or list up or down, like the wheel of a mouse."
+        },
+        "scroll_steps": {
+          "name": "Scroll steps",
+          "description": "How many notches to scroll."
         }
       }
     },
@@ -1075,6 +1083,12 @@
         "normal": "Normal",
         "large": "Large",
         "extra_large": "Extra large"
+      }
+    },
+    "scroll": {
+      "options": {
+        "up": "Up",
+        "down": "Down"
       }
     }
   }

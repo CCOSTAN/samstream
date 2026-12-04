@@ -1,8 +1,10 @@
-"""The "Samstream is set up" screen on the TV once local control is connected.
+"""The "Samstream is set up" notice on the TV once local control is connected.
 
 The flow only marks the entry (`CONF_OCF_WELCOME`): on first setup the
-Samstream TV app is installed after local control, so the screen waits until
-the TV is on and the app is there, then shows once.
+Samstream TV app is installed after local control, so the notice waits until
+the TV is on and the app is there, then shows once. It is Samsung's own
+corner notification (with its chime); only when the notifier cannot post it
+does the full-screen message appear instead.
 """
 
 from __future__ import annotations
@@ -73,6 +75,18 @@ async def _async_show(hass: HomeAssistant, entry: SamstreamConfigEntry) -> None:
     if entity_id is None:
         return
     title, message = _TEXT["ar" if hass.config.language.startswith("ar") else "en"]
+    # Samsung's own notification first: it never interrupts what is playing.
+    try:
+        await hass.services.async_call(
+            DOMAIN,
+            "show_notification",
+            {"entity_id": entity_id, "title": title, "message": message},
+            blocking=True,
+        )
+    except HomeAssistantError as err:
+        _LOGGER.debug("Native welcome not shown on %s: %s", entity_id, err)
+    else:
+        return
     try:
         await hass.services.async_call(
             DOMAIN,

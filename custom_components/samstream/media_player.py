@@ -354,6 +354,13 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         ocf = self.coordinator.data.ocf
         if ocf is not None and ocf.input_sources:
             return [SOURCE_HOME, *(name for _id, name in ocf.input_sources), *apps]
+        if self.coordinator.sources:
+            # The TV's own names ("PC", "HDMI1") for the inputs it lists.
+            return [
+                SOURCE_HOME,
+                *(source.name for source in self.coordinator.sources),
+                *apps,
+            ]
         return [*source_keys(self.coordinator.config_entry.options), *apps]
 
     @property
@@ -520,6 +527,12 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                 if name == source or _source_match(name) == wanted:
                     await self._async_call(_sent(device.select_input(source_id)))
                     return
+        for listed in self.coordinator.sources:
+            if listed.name == source or _source_match(listed.name) == wanted:
+                await self._async_call(
+                    self.coordinator.tv.launch_source(listed.source_id)
+                )
+                return
         for known, key in {
             **SOURCE_KEYS,
             **source_keys(self.coordinator.config_entry.options),
@@ -1643,14 +1656,21 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         )
 
     async def async_pointer(
-        self, move_x: int = 0, move_y: int = 0, click: str | None = None
+        self,
+        move_x: int = 0,
+        move_y: int = 0,
+        click: str | None = None,
+        scroll: str | None = None,
+        scroll_steps: int = 1,
     ) -> None:
-        """Move the TV's pointer and/or click (the `pointer` action)."""
+        """Move the TV's pointer, click and/or scroll (the `pointer` action)."""
         tv = self.coordinator.tv
         if move_x or move_y:
             await self._async_call(tv.move_pointer(move_x, move_y))
         if click:
             await self._async_call(tv.click(click))
+        if scroll:
+            await self._async_call(tv.scroll(scroll, scroll_steps))
 
     async def async_open_url(self, *, url: str) -> None:
         """Open a link on the TV (the `open_url` action).

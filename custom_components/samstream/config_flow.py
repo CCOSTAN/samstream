@@ -630,7 +630,7 @@ class SamstreamConfigFlow(_LocalControlSteps, ConfigFlow, domain=DOMAIN):
             return await self.async_step_finish()
         return self.async_show_form(
             step_id="local_offer",
-            data_schema=vol.Schema({vol.Required("set_up", default=False): bool}),
+            data_schema=vol.Schema({vol.Required("set_up", default=True): bool}),
             description_placeholders={"name": self._tv_name},
             last_step=False,
         )

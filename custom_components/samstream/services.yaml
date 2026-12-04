@@ -391,6 +391,20 @@ pointer:
           options:
             - left
             - right
+    scroll:
+      selector:
+        select:
+          translation_key: scroll
+          options:
+            - up
+            - down
+    scroll_steps:
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 50
+          mode: box
 
 stop_stream:
   target:

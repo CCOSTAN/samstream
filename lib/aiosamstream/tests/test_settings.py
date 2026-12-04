@@ -24,7 +24,9 @@ from aiosamstream.settings import (
     ENERGY_SAVING,
     PRIVATE_TILES,
     SETTINGS_EVENT,
+    TvSource,
     _merge,
+    parse_sources,
     parse_tile,
     parse_tiles,
 )
@@ -355,3 +357,31 @@ def test_a_placeholder_never_hides_a_real_value() -> None:
     only = {"picturemode": stand_in}
     _merge(only, {"picturemode": real})
     assert only["picturemode"] is real
+
+
+# The reply a QN800C sent to `get.extsources` with a PC on HDMI 1 (2026-12-04).
+EXT_SOURCES = [
+    {
+        "sourceId": "s/source.layer.tv@TV",
+        "title": "TV",
+        "powerState": "0",
+        "currentSource": "false",
+    },
+    {
+        "sourceId": "s/source.layer.hdmi@HDMI1",
+        "title": "PC",
+        "powerState": "1",
+        "currentSource": "true",
+    },
+    {"sourceId": "d/webapp@123", "title": "Not an input"},
+    {"sourceId": "s/source.layer.hdmi@HDMI2", "title": ""},
+    "garbage",
+]
+
+
+def test_parse_sources_keeps_the_names_the_tv_shows() -> None:
+    assert parse_sources(EXT_SOURCES) == (
+        TvSource("s/source.layer.tv@TV", "TV", current=False, powered=False),
+        TvSource("s/source.layer.hdmi@HDMI1", "PC", current=True, powered=True),
+    )
+    assert parse_sources(None) == ()

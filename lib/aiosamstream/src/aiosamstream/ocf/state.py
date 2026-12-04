@@ -114,6 +114,8 @@ class OcfTvState:
     remote_battery: int | None = None  # percent
     motion: bool | None = None
     motion_sensor_enabled: bool | None = None  # the TV's motion detection switch
+    light_sensor_enabled: bool | None = None  # the TV's ambient light sensor switch
+    sound_sensor_enabled: bool | None = None  # the TV's sound recognition switch
     orientation: int | None = None  # 1 seen on a wall-hung Frame (landscape)
     accessibility: tuple[tuple[str, bool], ...] = ()  # (menu id, on), e.g. grayscale
 
@@ -284,12 +286,26 @@ def _motion(body: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
+_SENSOR_FIELDS = {
+    "light": "light_sensor_enabled",
+    "soundrecognition": "sound_sensor_enabled",
+    "cameramotion": "motion_sensor_enabled",
+}
+
+
 def _sensor_states(body: dict[str, Any]) -> dict[str, Any]:
+    """Read the switch of each sensor: Light, SoundRecognition, CameraMotion."""
+    found: dict[str, Any] = {}
     sensors = body.get("x.com.samsung.vd.sensorType")
     for sensor in sensors if isinstance(sensors, list) else ():
-        if isinstance(sensor, dict) and "motion" in str(sensor.get("name")).lower():
-            return {"motion_sensor_enabled": _bool(sensor, "enabled")}
-    return {}
+        if not isinstance(sensor, dict):
+            continue
+        field = _SENSOR_FIELDS.get(str(sensor.get("name")).lower())
+        if field is None and "motion" in str(sensor.get("name")).lower():
+            field = "motion_sensor_enabled"
+        if field is not None:
+            found[field] = _bool(sensor, "enabled")
+    return found
 
 
 def _accessibility(body: dict[str, Any]) -> dict[str, Any]:

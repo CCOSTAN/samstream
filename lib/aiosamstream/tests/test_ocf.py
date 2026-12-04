@@ -667,10 +667,14 @@ def test_motion_from_any_motion_key() -> None:
     sensors = {
         "x.com.samsung.vd.sensorType": [
             {"name": "Light", "enabled": False},
+            {"name": "SoundRecognition", "enabled": True},
             {"name": "CameraMotion", "enabled": True},
         ]
     }
-    assert apply(state, s.SENSOR_STATES, sensors).motion_sensor_enabled is True
+    after = apply(state, s.SENSOR_STATES, sensors)
+    assert after.motion_sensor_enabled is True
+    assert after.light_sensor_enabled is False
+    assert after.sound_sensor_enabled is True
 
 
 def test_art_mode_orientation_and_accessibility() -> None:

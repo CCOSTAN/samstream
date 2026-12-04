@@ -53,6 +53,9 @@ SETTINGS_EVENT = "/sec/tv/appdata/mobilebff"
 ENERGY_SAVING = "energysavingsolution"
 
 _PREFIX = "s/setting.layer."
+_SOURCES = "get.extsources"
+_LAUNCH_SOURCE = "launch.extsource"
+_SOURCE_PREFIX = "s/source.layer."
 _READ = "get.settings.data"
 _UPDATE = "event.setting.update"
 _OK = "100"
@@ -163,6 +166,40 @@ def parse_tiles(tiles: object) -> dict[str, TvSetting]:
     return out
 
 
+@dataclass(frozen=True, slots=True)
+class TvSource:
+    """One input the TV lists (Live TV, HDMI 1) under the name it shows."""
+
+    source_id: str  # e.g. "s/source.layer.hdmi@HDMI1", what `launch_source` takes
+    name: str  # what the TV shows: "PC", "HDMI1", "TV"
+    current: bool  # on screen now
+    powered: bool  # something on the input is switched on
+
+
+def parse_sources(response: object) -> tuple[TvSource, ...]:
+    """Read the `get.extsources` reply; malformed entries are left out."""
+    out: list[TvSource] = []
+    for item in response if isinstance(response, list) else ():
+        if not isinstance(item, dict):
+            continue
+        source_id, title = item.get("sourceId"), item.get("title")
+        if (
+            isinstance(source_id, str)
+            and source_id.startswith(_SOURCE_PREFIX)
+            and isinstance(title, str)
+            and title
+        ):
+            out.append(
+                TvSource(
+                    source_id=source_id,
+                    name=title,
+                    current=item.get("currentSource") == "true",
+                    powered=item.get("powerState") == "1",
+                )
+            )
+    return tuple(out)
+
+
 def _merge(into: dict[str, TvSetting], new: dict[str, TvSetting]) -> None:
     """Add `new` to `into`, the last wins; a placeholder never hides a real value."""
     for key, setting in new.items():
@@ -241,6 +278,71 @@ class SettingsChannel:
         finally:
             with contextlib.suppress(aiohttp.ClientError, OSError):
                 await ws.close()
+
+    async def command(
+        self, command_id: str, params: dict[str, Any] | None = None
+    ) -> object:
+        """Send one command on the channel and return the `response` of its reply.
+
+        Opens the channel for this one command and closes it again. Raises
+        `SamstreamConnectionError` when the TV does not accept it and
+        `SamstreamError` when it answers with anything but 100.
+        """
+        try:
+            async with asyncio.timeout(READY_TIMEOUT):
+                ws = await self._session.ws_connect(
+                    self._url, ssl=False, heartbeat=None
+                )
+        except (aiohttp.ClientError, OSError, TimeoutError) as err:
+            msg = f"Cannot open the settings channel on {self._host}:{WS_PORT_SECURE}"
+            raise SamstreamConnectionError(msg) from err
+        try:
+            await self._wait_ready(ws)
+            seq_id = f"samstream.{uuid.uuid4().hex[:12]}"
+            await ws.send_json(
+                {
+                    "method": "ms.channel.emit",
+                    "params": {
+                        "event": SETTINGS_EVENT,
+                        "to": "host",
+                        "data": json.dumps(
+                            {
+                                "version": "0.2",
+                                "id": command_id,
+                                "seqId": seq_id,
+                                "lastUpdated": "",
+                                "params": params or {},
+                                "timeout": int(REPLY_TIMEOUT * 1000),
+                            }
+                        ),
+                    },
+                }
+            )
+            try:
+                async with asyncio.timeout(REPLY_TIMEOUT):
+                    while True:
+                        message = self._message(await self._receive(ws))
+                        if message is None or message.get("seqId") != seq_id:
+                            continue
+                        if message.get("statusCode") != _OK:
+                            code = message.get("statusCode")
+                            msg = f"{self._host} refused {command_id} ({code})"
+                            raise SamstreamError(msg)
+                        return message.get("response")
+            except TimeoutError as err:
+                msg = f"No answer to {command_id} from {self._host}"
+                raise SamstreamTimeoutError(msg) from err
+        finally:
+            with contextlib.suppress(aiohttp.ClientError, OSError):
+                await ws.close()
+
+    async def read_sources(self) -> tuple[TvSource, ...]:
+        """List the TV's inputs with the names it shows (`get.extsources`)."""
+        return parse_sources(await self.command(_SOURCES))
+
+    async def launch_source(self, source_id: str) -> None:
+        """Switch to an input by the id from `read_sources`."""
+        await self.command(_LAUNCH_SOURCE, {"requestId": source_id})
 
     async def _receive(self, ws: aiohttp.ClientWebSocketResponse) -> dict[str, Any]:
         incoming = await ws.receive()

@@ -2,6 +2,16 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.5b1 (2026-12-04, beta)
+
+### 🔌 Input names and scrolling
+
+- **New:** inputs are listed under the names the TV itself shows ("PC", "HDMI1", "TV"), read from the TV with no local control. Selecting one switches straight to it. If the TV does not answer, the old fixed list is used.
+- **New:** the `pointer` action can scroll (`scroll` up or down, `scroll_steps`), like a mouse wheel.
+- **New:** after local control connects, the TV shows a native Samsung notification ("Samstream is set up") when the notifier is installed, else the on-screen message as before.
+- **Changed:** "Set up local control" is on by default in setup.
+- **Changed:** the Samstream TV app (0.16.2) is light blue instead of orange.
+
 ## 0.4.4 (2026-12-03)
 
 ### ⚙️ TV settings on request

@@ -1,7 +1,7 @@
 /* Samstream TV UI — 1920x1080, viewed from the sofa, driven by the D-pad.
 
    Seen from three metres, so everything is built big and at full contrast:
-   near-white (or near-black) ink for every word, one confident warm amber on
+   near-white (or near-black) ink for every word, one confident light blue on
    every affordance (the focus ring, the primary action, the porch light, the
    lens), and surfaces told apart by a clear step in tone — never a hairline,
    a gradient, or a shadow on something sitting still. The only things that
@@ -16,8 +16,8 @@
   --ink: #11171e;
   --ink-soft: #2b3744;
   --muted: #52626f;
-  --accent: #b4680a;
-  --accent-soft: rgba(180, 104, 10, 0.14);
+  --accent: #0a6cae;
+  --accent-soft: rgba(10, 108, 174, 0.14);
   --on-accent: #ffffff;
   --alert: #d21f12;
   --warning: #b45309;
@@ -42,9 +42,9 @@
   --ink: #f5f8fb;
   --ink-soft: #dbe3ec;
   --muted: #9aa7b4;
-  --accent: #ffb224;
-  --accent-soft: rgba(255, 178, 36, 0.16);
-  --on-accent: #1b1304;
+  --accent: #5cc8ff;
+  --accent-soft: rgba(92, 200, 255, 0.18);
+  --on-accent: #04202e;
   --alert: #ff5347;
   --warning: #ff9a3c;
   --success: #36c97f;
@@ -168,7 +168,7 @@ h1 {
   color: var(--ink);
 }
 
-/* The ready light: the home's porch light, lit amber and breathing when all
+/* The ready light: the home's porch light, lit light blue and breathing when all
    is well. */
 .dot {
   position: relative;
@@ -185,9 +185,9 @@ h1 {
   animation: breathe 4s ease-in-out infinite;
 }
 
-/* The lens: one watchful amber eye that holds the night-watch light. Drawn in
+/* The lens: one watchful light-blue eye that holds the night-watch light. Drawn in
    code — no photograph exists of an idle camera. Sits on its own surface, a
-   clear step up from the field, with a soft amber aura that breathes. */
+   clear step up from the field, with a soft light-blue aura that breathes. */
 .watch {
   flex: none;
   width: 760px;
@@ -305,7 +305,7 @@ button.secondary {
   color: var(--ink);
 }
 
-/* Focus from the sofa: the control lifts and a thick amber ring wraps it, held
+/* Focus from the sofa: the control lifts and a thick light-blue ring wraps it, held
    clear of the surface by a gap in the ground colour. */
 button:focus {
   transform: scale(1.08);
@@ -530,7 +530,7 @@ html[lang="en"] .live {
 /* Bottom control cluster, laid out as the D-pad so the mapping teaches itself:
    Fit at the apex (Up), Previous / Next at the base corners (Left / Right), and a
    Close hint pill below (Down). The round buttons are D-pad hints, not focus
-   targets; the one whose key was last pressed lights up amber, and every press
+   targets; the one whose key was last pressed lights up light blue, and every press
    fires a pulse, so the remote visibly drives the cluster. On a scrim that fades
    with the top bar. */
 .cam-controls {
@@ -629,7 +629,7 @@ html[lang="en"] .cam-label {
   letter-spacing: 0.06em;
 }
 
-/* The control whose D-pad key was last pressed: amber fill, a thick amber ring
+/* The control whose D-pad key was last pressed: light-blue fill, a thick light-blue ring
    held off the video by a dark gap, and a lift — unmistakable from the sofa. */
 .cam-ctl.active .cam-btn {
   background: var(--accent);

@@ -18,6 +18,7 @@ from aiosamstream import (
     SamstreamError,
     SamsungTV,
     TvSetting,
+    TvSource,
 )
 from aiosamstream.ocf import CloudDevice, OcfTvState
 from homeassistant.const import CONF_HOST
@@ -47,6 +48,9 @@ if TYPE_CHECKING:
     from . import SamstreamConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
+
+# A TV that has not named its inputs is asked again after this long.
+SOURCES_RETRY_SECONDS = 300
 
 # How long a camera or message waits to learn which app is on screen.
 FOREGROUND_BUDGET_SECONDS = 6.0
@@ -125,6 +129,10 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         self._notifier_next_try = 0.0
         # The TV's Quick Settings, read only on request (refresh_settings).
         self.tv_settings: dict[str, TvSetting] = {}
+        # The inputs the TV lists, under the names it shows (read once per power-on).
+        self.sources: tuple[TvSource, ...] = ()
+        self._sources_tried_at = 0.0
+        self._reading_sources = False
         self.settings_refreshed: datetime | None = None
 
     @property
@@ -136,9 +144,43 @@ class SamstreamCoordinator(DataUpdateCoordinator[SamstreamState]):
         )
 
     async def _async_update_data(self) -> SamstreamState:
+        previous = self.data
         state = await self._async_read_tv()
         self._async_check_notifier(state)
+        self._async_check_sources(state, previous)
         return state
+
+    @callback
+    def _async_check_sources(
+        self, state: SamstreamState, previous: SamstreamState | None
+    ) -> None:
+        """Read the TV's input names when it comes on, or if none were read yet."""
+        if not state.is_on or self._reading_sources:
+            return
+        now = time.monotonic()
+        came_on = previous is None or not previous.is_on
+        # A TV that never answers is not asked again for five minutes.
+        if came_on or (
+            not self.sources and now - self._sources_tried_at > SOURCES_RETRY_SECONDS
+        ):
+            self._reading_sources = True
+            self.config_entry.async_create_background_task(
+                self.hass, self.async_refresh_sources(), "samstream sources"
+            )
+
+    async def async_refresh_sources(self) -> tuple[TvSource, ...]:
+        """Read the TV's input names now; keeps the old list when the TV won't say."""
+        self._reading_sources = True
+        self._sources_tried_at = time.monotonic()
+        try:
+            self.sources = await self.tv.read_sources()
+        except SamstreamError as err:
+            _LOGGER.debug("No input names from %s: %s", self.config_entry.title, err)
+        else:
+            self.async_update_listeners()
+        finally:
+            self._reading_sources = False
+        return self.sources
 
     async def _async_read_tv(self) -> SamstreamState:
         previous = self.data

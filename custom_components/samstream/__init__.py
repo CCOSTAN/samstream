@@ -250,6 +250,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 vol.Coerce(int), vol.Range(min=-1080, max=1080)
             ),
             vol.Optional("click"): vol.In(["left", "right"]),
+            vol.Optional("scroll"): vol.In(["up", "down"]),
+            vol.Optional("scroll_steps", default=1): vol.All(
+                vol.Coerce(int), vol.Range(min=1, max=50)
+            ),
         },
         func="async_pointer",
     )

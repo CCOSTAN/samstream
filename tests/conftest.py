@@ -101,6 +101,9 @@ def mock_tv() -> Generator[MagicMock]:
     tv.launch_app = AsyncMock()
     tv.close_app = AsyncMock()
     tv.app_status = AsyncMock(return_value=None)
+    tv.read_sources = AsyncMock(return_value=())
+    tv.launch_source = AsyncMock()
+    tv.scroll = AsyncMock()
     # No sdb in tests by default: the coordinator falls back to the catalog.
     with (
         patch("custom_components.samstream.SamsungTV", return_value=tv),
