@@ -384,6 +384,9 @@ class SamstreamMjpegView(HomeAssistantView):
         if not source:
             return web.Response(status=HTTPStatus.NOT_FOUND)
         size = request.query.get("size", "")
+        if note := request.query.get("note", ""):
+            # Why the TV dropped its last picture connection (only it can see).
+            _LOGGER.debug("TV app corner picture, last connection: %s", note[:300])
         process = await _start_ffmpeg(
             mjpeg_args(
                 source,

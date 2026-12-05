@@ -914,6 +914,7 @@ async def test_mjpeg_relay(
     mock_tv: MagicMock,
     hass_client_no_auth: ClientSessionGenerator,
     no_notifier: dict[str, AsyncMock],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     no_notifier["show"].return_value = True
     with patch(
@@ -946,6 +947,15 @@ async def test_mjpeg_relay(
 
     wrong = await client.get(path.replace(setup_entry.data[CONF_TV_SECRET], "nope"))
     assert wrong.status == 404
+
+    # A reconnect says why the TV dropped the last connection; it is logged.
+    ffmpeg = FakeFfmpeg(frames)
+    with patch(SUBPROCESS, ffmpeg), caplog.at_level("DEBUG"):
+        noted = await client.get(f"{path}&note=read 1 pictures, then: stream ended")
+        assert (await noted.content.read(len(frames))) == frames
+        noted.close()
+        await asyncio.wait_for(ffmpeg.killed.wait(), 5)
+    assert "read 1 pictures, then: stream ended" in caplog.text
 
 
 async def test_reconnect_asks_the_camera_for_a_new_source(hass: HomeAssistant) -> None:

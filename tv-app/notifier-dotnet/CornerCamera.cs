@@ -390,16 +390,23 @@ namespace Notifier
             }
         }
 
-        // Read the MJPEG stream until closed, reconnecting if it drops.
+        // Read the MJPEG stream until closed, reconnecting if it drops. Each
+        // reconnect tells Home Assistant (a `note` query value, logged there) why
+        // the last connection ended, because only the TV can see that.
         private void Fetch(string url, int run, CancellationToken token)
         {
             string dir = Application.Current.DirectoryInfo.Data;
             int count = 0;
+            string note = null;
             while (!token.IsCancellationRequested)
             {
+                int got = 0;
                 try
                 {
-                    using (var response = Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token)
+                    string target = note == null
+                        ? url
+                        : url + (url.Contains("?") ? "&" : "?") + "note=" + Uri.EscapeDataString(note);
+                    using (var response = Http.GetAsync(target, HttpCompletionOption.ResponseHeadersRead, token)
                         .GetAwaiter().GetResult())
                     // Closing the response unblocks a read when the box closes.
                     using (token.Register(response.Dispose))
@@ -409,13 +416,17 @@ namespace Notifier
                             response.Content.ReadAsStreamAsync().GetAwaiter().GetResult(), 65536))
                         {
                             byte[] jpeg;
-                            while (!token.IsCancellationRequested && (jpeg = NextFrame(body)) != null)
+                            string why = null;
+                            while (!token.IsCancellationRequested &&
+                                (jpeg = NextFrame(body, out why)) != null)
                             {
                                 string path = System.IO.Path.Combine(
                                     dir, "corner-" + run + "-" + (++count) + ".jpg");
                                 File.WriteAllBytes(path, jpeg);
                                 _frames.Enqueue(path);
+                                got++;
                             }
+                            note = "read " + got + " pictures, then: " + (why ?? "stopped");
                         }
                     }
                 }
@@ -424,6 +435,12 @@ namespace Notifier
                     if (!token.IsCancellationRequested)
                     {
                         Log.Error(Tag, "STREAM_FAIL " + ex.GetType().Name + ": " + ex.Message);
+                        string message = ex.Message ?? string.Empty;
+                        if (message.Length > 120)
+                        {
+                            message = message.Substring(0, 120);
+                        }
+                        note = "read " + got + " pictures, then " + ex.GetType().Name + ": " + message;
                     }
                 }
                 token.WaitHandle.WaitOne(1000);
@@ -431,12 +448,14 @@ namespace Notifier
         }
 
         // One multipart part: headers with Content-length, a blank line, the JPEG.
-        private static byte[] NextFrame(Stream body)
+        // On null, `why` says what was wrong with the stream.
+        private static byte[] NextFrame(Stream body, out string why)
         {
+            why = null;
             int length = -1;
             while (true)
             {
-                string line = ReadLine(body);
+                string line = ReadLine(body, out why);
                 if (line == null)
                 {
                     return null;
@@ -452,6 +471,7 @@ namespace Notifier
             }
             if (length == 0 || length > MaxFrameBytes)
             {
+                why = "picture length " + length + " not accepted";
                 return null;
             }
             var jpeg = new byte[length];
@@ -461,6 +481,7 @@ namespace Notifier
                 int got = body.Read(jpeg, read, length - read);
                 if (got <= 0)
                 {
+                    why = "stream ended inside a picture (" + read + " of " + length + " bytes)";
                     return null;
                 }
                 read += got;
@@ -468,8 +489,9 @@ namespace Notifier
             return jpeg;
         }
 
-        private static string ReadLine(Stream body)
+        private static string ReadLine(Stream body, out string why)
         {
+            why = null;
             var line = new StringBuilder();
             int c;
             while ((c = body.ReadByte()) >= 0)
@@ -480,10 +502,13 @@ namespace Notifier
                 }
                 if (line.Length > 200)
                 {
-                    return null; // not the stream we expect
+                    // not the stream we expect
+                    why = "header line too long, starts with " + line.ToString(0, 30);
+                    return null;
                 }
                 line.Append((char)c);
             }
+            why = "stream ended" + (line.Length > 0 ? " after \"" + line.ToString(0, Math.Min(30, line.Length)) + "\"" : string.Empty);
             return null;
         }
 

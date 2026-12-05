@@ -2,6 +2,13 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.5b10 (2026-12-05, beta)
+
+### 🔎 Why the corner picture stays blank on some TVs
+
+- **New:** the TV app (0.16.6, and its native notifier) now tells Home Assistant why it dropped each corner picture connection. It adds a short note to its next request, and the log shows it as `TV app corner picture, last connection`. A TV that keeps closing the connection after one picture shows the reason there (#15).
+- Open **Samstream** on the TV once from Home Assistant, or press **Install Samstream app**, so the TV gets the new app.
+
 ## 0.4.5b9 (2026-12-05, beta)
 
 ### 📷 Tall cameras, and a fix for `diagnose_camera`
