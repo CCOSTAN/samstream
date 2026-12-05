@@ -2,6 +2,129 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.6 (2026-12-05)
+
+The stable release of everything tested in the 0.4.5 and 0.4.6 betas. Thank you to everyone who
+tried a beta and sent logs.
+
+**Check your network if the TV reaches Home Assistant through a proxy, NAT or a container
+network.** The TV app's requests now get an answer only when they come straight from the TV (see
+*Stricter checks on TV relay requests* below). On a typical home network with the TV and Home
+Assistant on the same LAN, nothing changes.
+
+### 🔒 Stricter checks on TV relay requests
+
+- **Changed:** the addresses the Samstream TV app uses (its settings, its commands, the
+  full-screen camera stream and the corner camera picture) now answer only a connection that
+  comes straight from the TV, from the address Samstream has for it. Forwarded headers from a
+  proxy are not taken into account. A TV set up by name instead of IP address is looked up.
+- **Changed:** the corner camera picture now has a one-off address that is valid only while its
+  box is on the TV. It stops when the box's time is up, when `stop_stream` closes it, or when
+  another camera or a full-screen camera replaces it. Home Assistant no longer saves a corner
+  camera's stream address.
+- **Who needs to change something:** the TV must reach Home Assistant directly, with its own IP
+  address. If the TV gets to Home Assistant through a reverse proxy, NAT (a guest or NATed VLAN),
+  or a container network that hides the source address (Docker Desktop on Windows or macOS,
+  rootless Docker or Podman, for example), the camera no longer shows and the log says
+  `Refused a request from the Samstream TV app of …`, with the address it came from. To fix it,
+  set Home Assistant's **internal URL** (Settings > System > Network) to Home Assistant's own
+  address and port, let the TV connect to it without NAT, and if Home Assistant runs in a
+  container, give the container host networking. If the address in the log is an IPv6 address,
+  set the internal URL to Home Assistant's IPv4 address.
+
+### 📹 Cameras that show
+
+- **Fixed:** `samstream.play_stream` showed a blank corner box for cameras whose stream is an
+  HTTP or MPEG-TS address (Eufy, for example). ffmpeg was asked for RTSP over TCP on every source,
+  and it refuses that option on anything but RTSP. It is now asked only for `rtsp://` and
+  `rtsps://` sources. Thanks to RedFred69 for the report and the fix
+  ([#13](https://github.com/Mrslimon/samstream/issues/13)).
+- **Fixed:** cameras whose source is a raw H.264 stream (Eufy Mega Security gives `live.h264`)
+  have no timestamps. Samstream now opens them with the camera's own stream options, as Home
+  Assistant does (`use_wallclock_as_timestamps`), instead of letting ffmpeg guess the frame rate
+  ([#13](https://github.com/Mrslimon/samstream/issues/13),
+  [#15](https://github.com/Mrslimon/samstream/issues/15)).
+- **Fixed:** some cameras (a Eufy gateway) hand out a short-lived signed stream address. The
+  corner picture reconnects by itself, and it kept reopening the first, expired address. Each
+  reconnect now asks the camera for a new one
+  ([#15](https://github.com/Mrslimon/samstream/issues/15)).
+- **Fixed:** a black picture from cameras larger than the TV's decoder takes. When Samstream has
+  to re-encode, it now fits the picture inside 1920x1080 as ordinary 4:2:0 video (a 2K doorbell at
+  2560x1920, for example). A copied picture taller than 2160 pixels or wider than 4096 (a portrait
+  doorbell at 1600x2200) is re-encoded too
+  ([#15](https://github.com/Mrslimon/samstream/issues/15)).
+- **Fixed:** on some TVs (a 2019 Q80 for one) the corner camera showed its frame and caption but no
+  picture. The TV app's data folder did not exist there, so no picture could be saved. The app now
+  creates the folder, and falls back to the cache folder if it can't
+  ([#15](https://github.com/Mrslimon/samstream/issues/15)).
+- **Fixed:** a camera stream that stops by itself while it is on the TV (the camera or its source
+  went away) now ends the camera properly. The TV app clears the picture first and tells Home
+  Assistant, which returns the TV the same way as at the end of `duration`. Before, the picture
+  froze, and the TV could show "Please turn off and on and then try again (10000)" and drop to
+  Home ([#19](https://github.com/Mrslimon/samstream/issues/19), to be confirmed on a 2022 Frame).
+
+### 🖥️ Full-screen camera: your choice of picture and controls
+
+- **New:** `samstream.play_stream` takes `fit: contain | cover | fill` for the full-screen
+  camera. It applies to that call only, so a square doorbell can fill the screen without changing
+  how your other cameras look. Pressing Up on the remote still changes and saves the fit. A corner
+  camera keeps using `corner_fit` ([#17](https://github.com/Mrslimon/samstream/issues/17)).
+- **New:** `hud: false` shows only the picture, without the LIVE badge, clock or remote hints.
+  Any key on the remote brings them back
+  ([#18](https://github.com/Mrslimon/samstream/issues/18)).
+- **Fixed:** pressing Play camera in the TV app did nothing when no camera was set up. It now says
+  where to add one (Configure → Cameras).
+
+### 🔎 Finding out why a camera stays blank
+
+- **New:** `samstream.diagnose_camera` opens a camera the way Samstream does (corner picture, the
+  same source again, full screen copied and re-encoded, a plain decode with and without the
+  camera's own options) and returns what ffmpeg found in each. It needs no TV. Run it once and
+  attach the log ([#15](https://github.com/Mrslimon/samstream/issues/15)).
+- **Changed:** the debug log now says what ffmpeg found in the camera stream and what is sent to
+  the TV (codec, size, copied or re-encoded). It also says who ended a stream (the TV or ffmpeg),
+  ffmpeg's exit code and last error lines, how much was sent, and how long the first picture
+  took. A camera address with `access_token=` or `key=` in it is hidden in the log.
+- **Changed:** the TV app reports what it saw to the log as `TV app:` lines (the picture size it
+  decoded, frames shown). It also says why it dropped each corner picture connection, as
+  `TV app corner picture, last connection`.
+
+### 🔌 Inputs, scrolling and local control
+
+- **New:** inputs are listed under the names the TV itself shows ("PC", "HDMI1", "TV"), read from
+  the TV with no local control. Selecting one switches straight to it. If the TV does not answer,
+  the old fixed list is used.
+- **New:** the `pointer` action can scroll (`scroll` up or down, `scroll_steps`), like a mouse
+  wheel.
+- **New:** once local control connects, the TV shows a native Samsung notification ("Samstream is
+  set up") when the notifier is installed. Otherwise it shows the on-screen message as before.
+- **Changed:** "Set up local control" is on by default in setup.
+- **Fixed:** local control on 2018 TVs that stop answering on port 5683. Samstream now also uses
+  the port the TV answers a multicast search from, and it looks up the secure port and device ID
+  again after you type the PIN. It no longer reports a release as done while the TV still has an
+  owner ([#16](https://github.com/Mrslimon/samstream/issues/16)).
+- **Changed:** some TVs send `connect` on the Quick Settings channel but never `ready` (a 2022
+  Q70BA did). Samstream now asks for the input list anyway instead of giving up
+  ([#9](https://github.com/Mrslimon/samstream/issues/9)).
+
+### 🔑 Pairing and installs
+
+- **Changed:** for each connection to the TV, the debug log says whether a saved pairing token was
+  used and whether the TV handed out a new one. This helps to find out why some TVs ask for
+  permission again ([#11](https://github.com/Mrslimon/samstream/issues/11)).
+- **New:** when the TV refuses an install because of the certificate, the log says what the
+  certificates look like (issuer, validity, key size, number of TVs, never the email or the TV
+  IDs). **Download diagnostics** has the same summary under `signing`
+  ([#20](https://github.com/Mrslimon/samstream/issues/20)).
+
+### 🎨 Look
+
+- **Changed:** the Samstream TV app is light blue instead of orange.
+
+**After updating, restart Home Assistant.** The TV app is now 0.16.7. Open **Samstream** on the TV
+once from Home Assistant, or press **Install Samstream app**, so the TV gets it (with *auto-update*
+on it updates itself).
+
 ## 0.4.6b2 (2026-12-05, beta)
 
 ### 🔒 Stricter checks on TV relay requests
