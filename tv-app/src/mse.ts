@@ -65,9 +65,11 @@ export class MsePlayer implements StreamPlayer {
     this.startStats();
     this.withoutSound = withAudio ? () => this.play(url, lowLatency, false) : undefined;
 
+    let shown = false;
     const onPlaying = (): void => {
       this.video.removeEventListener("playing", onPlaying);
       this.withoutSound = undefined;
+      shown = true;
       this.callbacks.onFirstFrame(Date.now() - started, {
         codec: this.mime,
         width: this.video.videoWidth,
@@ -100,7 +102,13 @@ export class MsePlayer implements StreamPlayer {
       }
     };
     socket.onerror = () => this.callbacks.onError("websocket error");
-    socket.onclose = () => this.callbacks.onStatus("ws closed");
+    socket.onclose = (event: CloseEvent) => {
+      const seconds = ((Date.now() - started) / 1000).toFixed(1);
+      const reason = `ws closed by the stream, code ${event?.code ?? "?"}, after ${seconds} s`;
+      this.callbacks.onStatus(reason);
+      // stop() clears onclose, so this is the camera or relay ending under us.
+      if (shown && this.socket === socket) this.callbacks.onEnded?.(reason);
+    };
   }
 
   stop(): void {

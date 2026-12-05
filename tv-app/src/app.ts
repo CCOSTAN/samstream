@@ -66,6 +66,8 @@ const HUD_FULL_MS = 5_000;
 const CLOCK_MS = 10_000;
 // After a video ends, close ourselves if HA has not taken the TV back by then.
 const END_FALLBACK_MS = 5_000;
+// A stream that closes under a playing picture is given this long before it counts as over.
+const STREAM_END_GRACE_MS = 1_500;
 // How long Back waits for HA to hear about it before closing anyway.
 const CLOSE_REPORT_MS = 800;
 
@@ -92,6 +94,10 @@ export class App {
   onFirstFrame: (() => void) | undefined;
   /** Called when a video from HA's media library ends. */
   onEnded: (() => void) | undefined;
+  /** Called with a line worth reading in Home Assistant's log (debug level there). */
+  onNote: ((text: string) => void) | undefined;
+  // Bumped on every play(), so a late timer can tell its stream is gone.
+  private playToken = 0;
   /** Called before Back closes the app HA opened; resolves when HA has heard. */
   onClosing: (() => Promise<void>) | undefined;
   private readonly noticeScreen: NoticeScreen;
@@ -128,7 +134,11 @@ export class App {
         );
         this.onFirstFrame?.();
       },
-      onError: (message) => this.log(`${this.streamLabel()}: ERROR ${message}`),
+      onError: (message) => {
+        this.log(`${this.streamLabel()}: ERROR ${message}`);
+        this.onNote?.(`error: ${message}`);
+      },
+      onEnded: (reason) => this.streamEnded(reason),
     };
     const avplay = globalThis.webapis?.avplay;
     this.native = avplay ? new Player(avplay, callbacks) : undefined;
@@ -308,6 +318,7 @@ export class App {
     // Any key wakes the camera chrome (top bar + controls), SmartThings-style.
     // The D-pad drives the triangle: Up = fit, Left = previous, Right = next,
     // Down = close; the matching control lights up so the press is visible.
+    document.body.classList.remove("clean");
     this.showHud(this.streamLabel());
     this.liftMessage();
     if (key === KEY_RIGHT) {
@@ -318,7 +329,10 @@ export class App {
       this.play(this.current - 1);
     } else if (key === KEY_UP) {
       this.pressControl("up");
-      this.fit = nextFit(this.fit, 1);
+      // Cycle from what is on screen (a per-call fit from HA may differ from the saved one).
+      this.fit = nextFit(this.streams[this.current]?.fit ?? this.fit, 1);
+      // From here the viewer's choice rules, for this and later cameras.
+      for (const stream of this.streams) delete stream.fit;
       saveFit(this.fit);
       for (const player of this.players()) player.setFit(this.fit);
       this.toast(FIT_LABELS[this.fit]);
@@ -407,6 +421,7 @@ export class App {
     // between cameras keeps the highlight on the last direction pressed.
     if (!this.playing) this.clearControls();
     this.current = (index + this.streams.length) % this.streams.length;
+    this.playToken++;
     const stream = this.streams[this.current];
     const player = stream.type === "mse" ? this.mse : this.native;
     this.active?.stop();
@@ -424,8 +439,40 @@ export class App {
       `▶ [${this.current + 1}/${this.streams.length}] ${redactUrl(stream.url)}`,
     );
     this.showMessage();
-    this.showHud(stream.label ?? "");
+    // hud: false from HA shows only the picture until a key is pressed.
+    const clean = stream.hud === false;
+    document.body.classList.toggle("clean", clean);
+    this.el.hudLabel.textContent = stream.label ?? "";
+    if (clean) clearTimeout(this.hudTimer);
+    else this.showHud(stream.label ?? "");
+    // fit from HA applies to this playback only; the saved fit is not touched.
+    player.setFit(stream.fit ?? this.fit);
     player.play(stream.url, stream.lowLatency === true, stream.audio !== false);
+  }
+
+  /**
+   * The camera's stream closed under a playing picture (a camera or relay that
+   * stopped). Leave like a normal end: clear the player first, so the TV is not
+   * left with a dead decoder (it answers that with its own error dialog), then
+   * let HA return the TV. A brief grace covers a hiccup that is already over.
+   */
+  private streamEnded(reason: string): void {
+    this.log(`stream ended under the picture: ${reason}`);
+    this.onNote?.(reason);
+    const token = this.playToken;
+    setTimeout(() => {
+      if (token !== this.playToken || !this.playing) return;
+      this.active?.stop();
+      if (!this.fromHa) {
+        this.showHome();
+        return;
+      }
+      this.onEnded?.();
+      // HA returns the TV (and closes us); this is the fallback.
+      setTimeout(() => {
+        if (token === this.playToken && this.playing) this.back();
+      }, END_FALLBACK_MS);
+    }, STREAM_END_GRACE_MS);
   }
 
   private showHome(): void {
@@ -433,7 +480,7 @@ export class App {
     this.leaveScreen();
     this.active = undefined;
     this.playing = false;
-    document.body.classList.remove("playing");
+    document.body.classList.remove("playing", "clean");
     this.el.player.hidden = true;
     this.el.home.hidden = false;
     this.focusRow.focus(0);

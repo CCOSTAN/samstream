@@ -192,6 +192,10 @@ With the TV off, the camera opens full screen. So does the Home screen when loca
 tell it apart; without it, the corner is used there too. If the TV refuses the corner box (an
 older TV app, say), the camera opens full screen instead.
 
+For the full-screen camera, `fit: contain | cover | fill` sets the picture for that call only (a
+square doorbell on a 16:9 TV, say), and `hud: false` hides the LIVE badge, clock and remote hints
+until a key is pressed. Neither changes what the remote's Up key has saved.
+
 Good to know:
 
 - The box shows fast pictures (about 8 a second), not video, and has no sound.

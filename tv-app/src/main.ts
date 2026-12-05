@@ -126,6 +126,7 @@ async function boot(): Promise<void> {
     const action = (command as { action?: unknown } | null)?.action;
     if (action === "stop") {
       app.debug("HA: stop");
+      app.onNote?.("HA asked the app to stop");
       app.stop();
       return;
     }
@@ -154,6 +155,13 @@ async function boot(): Promise<void> {
       app.debug(`HA: play ${payload.stream.label || "camera"}`);
       playSeq = seq;
       app.playPayload(payload);
+    }
+  };
+  app.onNote = (text) => {
+    if (config) {
+      fetchSession(xhrFetch, config, seq, { note: text.slice(0, 200) }).catch(
+        () => undefined,
+      );
     }
   };
   app.onEnded = () => {

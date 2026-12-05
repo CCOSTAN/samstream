@@ -8,6 +8,7 @@
  * '{"values":"<metaTag>"}'; both that and the raw JSON are accepted.
  */
 
+import { FIT_MODES, type FitMode } from "./fit";
 import type { CameraStream } from "./streams";
 
 export type TextPosition = "bottom" | "middle" | "top";
@@ -77,7 +78,12 @@ export function parsePayload(raw: unknown, haUrl?: string): LaunchPayload | unde
   if (typeof stream !== "object" || stream === null) {
     return undefined;
   }
-  const { url, label } = stream as { url?: unknown; label?: unknown };
+  const { url, label, fit, hud } = stream as {
+    url?: unknown;
+    label?: unknown;
+    fit?: unknown;
+    hud?: unknown;
+  };
   if (typeof url !== "string" || !/^wss?:\/\//.test(url)) {
     return undefined;
   }
@@ -87,7 +93,13 @@ export function parsePayload(raw: unknown, haUrl?: string): LaunchPayload | unde
   const position = (text_position ?? textPosition) as TextPosition;
   const size = (text_size ?? textSize) as TextSize;
   return {
-    stream: { label: typeof label === "string" ? label : "", url, type: "mse" },
+    stream: {
+      label: typeof label === "string" ? label : "",
+      url,
+      type: "mse",
+      ...(FIT_MODES.find((mode) => mode === fit) ? { fit: fit as FitMode } : {}),
+      ...(hud === false ? { hud: false } : {}),
+    },
     message: typeof message === "string" ? message : "",
     ...(TEXT_POSITIONS.includes(position) ? { textPosition: position } : {}),
     ...(TEXT_SIZES.includes(size) ? { textSize: size } : {}),

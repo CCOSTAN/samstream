@@ -16,6 +16,17 @@ describe("parsePayload", () => {
     });
   });
 
+  it("keeps a valid per-call fit and hud:false, drops anything else", () => {
+    const stream = (extra: object) => ({ stream: { ...PAYLOAD.stream, ...extra } });
+    expect(parsePayload(stream({ fit: "cover", hud: false }), HA)?.stream).toMatchObject({
+      fit: "cover",
+      hud: false,
+    });
+    const plain = parsePayload(stream({ fit: "stretch", hud: true }), HA)?.stream;
+    expect(plain).not.toHaveProperty("fit");
+    expect(plain).not.toHaveProperty("hud");
+  });
+
   it("refuses other hosts and non-WebSocket URLs", () => {
     const elsewhere = { stream: { url: "ws://10.0.0.9:8123/x" } };
     expect(parsePayload(elsewhere, HA)).toBeUndefined();

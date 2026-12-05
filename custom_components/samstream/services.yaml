@@ -147,6 +147,18 @@ play_stream:
             - contain
             - cover
             - fill
+    fit:
+      selector:
+        select:
+          translation_key: corner_fit
+          options:
+            - contain
+            - cover
+            - fill
+    hud:
+      default: true
+      selector:
+        boolean:
 
 show_message:
   target:

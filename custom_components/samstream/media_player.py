@@ -703,6 +703,8 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         corner_position: str | None = None,
         corner_size: str | None = None,
         corner_fit: str | None = None,
+        fit: str | None = None,
+        hud: bool = True,
         tv_corner: str | None = None,
     ) -> None:
         """Show a camera on the TV (the `play_stream` action).
@@ -786,7 +788,14 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         await self._async_take_over(
             {
                 "action": "play",
-                "stream": {"label": label or "", "url": stream_url, "type": "mse"},
+                "stream": {
+                    "label": label or "",
+                    "url": stream_url,
+                    "type": "mse",
+                    # Only when asked for: the default payload stays as it was.
+                    **({"fit": fit} if fit else {}),
+                    **({} if hud else {"hud": False}),
+                },
                 "message": message or "",
                 **text,
             },

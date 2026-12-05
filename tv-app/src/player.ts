@@ -5,6 +5,8 @@ export interface PlayerCallbacks {
   onStatus(status: string): void;
   onFirstFrame(elapsedMs: number, video: VideoInfo | undefined): void;
   onError(message: string): void;
+  /** The stream closed under a playing picture (the camera or relay ended it). */
+  onEnded?(reason: string): void;
 }
 
 export interface VideoInfo {

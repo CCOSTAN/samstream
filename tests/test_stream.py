@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
 import pytest
+import voluptuous as vol
 from aiohttp import web
 from aiosamstream import SAMSTREAM_APP_ID, SamstreamConnectionError
 from homeassistant.core import HomeAssistant
@@ -174,6 +175,44 @@ async def test_play_camera(
     }
     # No credentials in what the TV receives.
     assert "pass" not in json.dumps(payload)
+
+
+async def test_play_camera_fit_and_no_hud(
+    hass: HomeAssistant, setup_entry: MockConfigEntry, mock_tv: MagicMock
+) -> None:
+    """`fit` and `hud: false` reach the app inside the stream, only when given."""
+    hass.states.async_set("camera.door", "idle", {"friendly_name": "Front door"})
+    with patch(
+        "custom_components.samstream.media_player.async_get_stream_source",
+        AsyncMock(return_value=RTSP),
+    ):
+        await hass.services.async_call(
+            DOMAIN,
+            "play_stream",
+            {
+                "entity_id": TV,
+                "camera": "camera.door",
+                "fit": "cover",
+                "hud": False,
+            },
+            blocking=True,
+        )
+
+    stream = launched_payload(hass, mock_tv)["stream"]
+    assert stream["fit"] == "cover"
+    assert stream["hud"] is False
+
+
+async def test_play_camera_rejects_unknown_fit(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(
+            DOMAIN,
+            "play_stream",
+            {"entity_id": TV, "camera": "camera.door", "fit": "stretch"},
+            blocking=True,
+        )
 
 
 @pytest.mark.usefixtures("setup_entry")

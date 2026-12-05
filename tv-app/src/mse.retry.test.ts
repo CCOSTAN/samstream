@@ -28,6 +28,39 @@ function player() {
   return { video, callbacks, mse, fail };
 }
 
+describe("stream ending under the picture", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function closeSocket(): void {
+    const socket = Socket.opened[0];
+    (socket.onclose as (event: { code: number }) => void)({ code: 1006 });
+  }
+
+  it("reports a close after the picture showed", () => {
+    const onEnded = vi.fn();
+    const { video, callbacks, mse } = player();
+    Object.assign(callbacks, { onEnded });
+    mse.play("ws://ha/stream", false, false);
+    video.dispatchEvent(new Event("playing"));
+    closeSocket();
+    expect(onEnded).toHaveBeenCalledTimes(1);
+    expect(onEnded.mock.calls[0][0]).toContain("1006");
+  });
+
+  it("stays quiet before the first frame and after stop()", () => {
+    const onEnded = vi.fn();
+    const { video, callbacks, mse } = player();
+    Object.assign(callbacks, { onEnded });
+    mse.play("ws://ha/stream", false, false);
+    closeSocket();
+    expect(onEnded).not.toHaveBeenCalled();
+    mse.play("ws://ha/stream", false, false);
+    video.dispatchEvent(new Event("playing"));
+    mse.stop();
+    expect(Socket.opened[Socket.opened.length - 1].onclose).toBeNull();
+  });
+});
+
 describe("camera sound", () => {
   afterEach(() => vi.unstubAllGlobals());
 

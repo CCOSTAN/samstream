@@ -8,6 +8,7 @@ couple of seconds while it is on screen.
 
 from __future__ import annotations
 
+import logging
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -21,6 +22,8 @@ from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
 from .const import CONF_TV_SECRET, DOMAIN
 from .tv_settings import tv_settings
+
+_LOGGER = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from . import SamstreamConfigEntry
@@ -104,9 +107,15 @@ class SamstreamTvSessionView(HomeAssistantView):
         playing = _int_query(request, "playing")
         ended = _int_query(request, "ended")
         closed = _int_query(request, "closed")
+        note = request.query.get("note")
         for entry in hass.config_entries.async_entries(DOMAIN):
             known = entry.data.get(CONF_TV_SECRET)
             if known and secrets.compare_digest(str(known), secret):
+                if note:
+                    # What the TV app saw, for the debug log (printable, short).
+                    _LOGGER.debug(
+                        "TV app: %s", "".join(c for c in note[:200] if c.isprintable())
+                    )
                 if playing is not None:
                     async_dispatcher_send(hass, signal_playing(entry.entry_id), playing)
                 if ended is not None:

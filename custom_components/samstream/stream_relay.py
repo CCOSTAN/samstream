@@ -30,6 +30,7 @@ import json
 import logging
 import re
 import secrets
+import time
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
@@ -656,16 +657,28 @@ async def _serve(
         asyncio.ensure_future(_send_fmp4(stdout, socket)),
         asyncio.ensure_future(_until_closed(socket)),
     ]
+    started = time.monotonic()
+    done: set[asyncio.Task[None]] = set()
     try:
-        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        done, _pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     finally:
         for task in tasks:
             task.cancel()
         await _kill(process)
         await asyncio.sleep(0)  # let the error reader see the last bytes
+        # Which side went first tells a camera that stopped from a TV that left.
+        who = (
+            "the source stopped sending"
+            if tasks[0] in done
+            else "the TV closed the connection"
+            if tasks[1] in done
+            else "cancelled"
+        )
         _LOGGER.debug(
-            "TV stream from %s ended (ffmpeg said: %s)",
+            "TV stream from %s ended after %.1f s: %s (ffmpeg said: %s)",
             _redact(source),
+            time.monotonic() - started,
+            who,
             _redact(_ffmpeg_said(process)) or "nothing",
         )
         for task in tasks:

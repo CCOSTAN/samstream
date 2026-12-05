@@ -100,6 +100,8 @@ export interface SessionReport {
   ended?: number;
   /** The viewer pressed Back and Samstream closes. */
   closed?: number;
+  /** A line for Home Assistant's debug log (why a stream ended, what the TV saw). */
+  note?: string;
 }
 
 /** Ask HA for settings and any command newer than `since`. */
@@ -111,7 +113,7 @@ export async function fetchSession(
 ): Promise<{ settings: Partial<TvSettings>; session: Session }> {
   const extra = (Object.keys(report) as (keyof SessionReport)[])
     .filter((key) => report[key] !== undefined)
-    .map((key) => `&${key}=${report[key]}`)
+    .map((key) => `&${key}=${encodeURIComponent(String(report[key]))}`)
     .join("");
   const url = sessionUrl(config, since) + extra;
   const raw = JSON.parse(await fetchText(url, HA_TIMEOUT_MS)) as {

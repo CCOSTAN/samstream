@@ -2,6 +2,15 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.5b5 (2026-12-05, beta)
+
+### 🖥️ Full-screen camera: your choice of picture and controls
+
+- **New:** `samstream.play_stream` takes `fit: contain | cover | fill` for the full-screen camera. It applies to that call only, so a square doorbell can fill the screen without changing how your other cameras look. Pressing Up on the remote still changes and saves the fit as before. A corner camera keeps using `corner_fit` (#17).
+- **New:** `samstream.play_stream` takes `hud: false` to show only the picture, without the LIVE badge, clock or remote hints. Any key on the remote brings them back (#18).
+- **Fixed:** a camera stream that stops by itself while it is on the TV (the camera or its source went away) now ends the camera properly. The TV app clears the picture first and tells Home Assistant, which returns the TV the same way as at the end of `duration`. Before, the picture froze and the TV could show "Please turn off and on and then try again (10000)" and drop to Home (#19, to be confirmed on a 2022 Frame).
+- **Changed:** the debug log now says whether the camera source or the TV ended a stream and after how many seconds, and records what the TV app saw (`TV app: ...`). The TV app is version 0.16.4, so open it once from Home Assistant to update it.
+
 ## 0.4.5b4 (2026-12-04, beta)
 
 ### 🖼️ Black picture from 2K cameras

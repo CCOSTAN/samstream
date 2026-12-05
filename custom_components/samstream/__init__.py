@@ -135,6 +135,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             vol.Optional("corner_position"): vol.In(CORNERS),
             vol.Optional("corner_size"): vol.In(CORNER_SIZES),
             vol.Optional("corner_fit"): vol.In(CORNER_FITS),
+            vol.Optional("fit"): vol.In(CORNER_FITS),
+            vol.Optional("hud"): cv.boolean,
             # The former field: "off" means corner false, a corner its position.
             vol.Optional("tv_corner"): vol.In(TV_CORNERS),
         },

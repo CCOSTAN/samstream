@@ -1058,3 +1058,9 @@ html[lang="en"] .cam-close-hint {
   background: rgba(8, 11, 17, 0.88);
   border-radius: var(--radius-panel);
 }
+
+/* play_stream with hud: false: just the picture until a key is pressed. */
+body.clean #hud,
+body.clean #cam-controls {
+  display: none;
+}

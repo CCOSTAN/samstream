@@ -1,5 +1,7 @@
 /** Camera streams the app can play, and helpers for showing them safely. */
 
+import type { FitMode } from "./fit";
+
 export interface CameraStream {
   label: string;
   url: string;
@@ -8,6 +10,10 @@ export interface CameraStream {
   lowLatency?: boolean;
   /** MSE only: ask for sound too (unless false; the TV needs AAC, not FLAC). */
   audio?: boolean;
+  /** Picture fit for this playback only (play_stream `fit`); the saved fit is not touched. */
+  fit?: FitMode;
+  /** false: no LIVE badge, clock or remote hints until a key is pressed (play_stream `hud`). */
+  hud?: boolean;
 }
 
 /** Keep only well-formed entries (anything else dropped, not the whole list). */

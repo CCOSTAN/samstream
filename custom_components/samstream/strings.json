@@ -685,6 +685,14 @@
         "corner_fit": {
           "name": "Corner picture",
           "description": "How the camera fills the corner box. Defaults to the Cameras setting."
+        },
+        "fit": {
+          "name": "Full-screen picture",
+          "description": "How the camera fills the screen when it opens full screen: fit (whole picture), fill (crop) or stretch. Only for this call; the saved choice is not changed. A corner camera uses the corner picture instead."
+        },
+        "hud": {
+          "name": "Show controls",
+          "description": "Turn off to show only the picture, without the LIVE badge, clock or remote hints, when the camera opens full screen. A key press on the remote brings them back. On by default."
         }
       }
     },
