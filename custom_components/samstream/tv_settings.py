@@ -80,7 +80,7 @@ async def async_resolve_cameras(
                 _LOGGER.debug("Camera list: %s has no stream source", camera)
                 continue
             name = await async_publish_stream(
-                hass, entry, source, camera_input_options(hass, camera)
+                hass, entry, source, camera_input_options(hass, camera), camera
             )
             url = tv_stream_url(hass, entry, name)
         except Exception as err:  # noqa: BLE001 - one bad camera must not break the rest

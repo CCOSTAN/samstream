@@ -931,6 +931,20 @@
           "description": "Only this gallery, for example MY-C0002 for My Photos. Leave empty for all."
         }
       }
+    },
+    "diagnose_camera": {
+      "name": "Test a camera stream",
+      "description": "Opens a camera's stream the way Samstream does (corner picture, full screen, plain decode), without a TV, and returns what ffmpeg found. For bug reports.",
+      "fields": {
+        "camera": {
+          "name": "Camera",
+          "description": "Camera entity to test."
+        },
+        "seconds": {
+          "name": "Seconds per test",
+          "description": "How long each of the six tests runs."
+        }
+      }
     }
   },
   "issues": {

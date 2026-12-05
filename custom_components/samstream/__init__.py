@@ -12,7 +12,7 @@ from aiosamstream.ocf import release_tv
 from homeassistant.components.media_player.const import DOMAIN as MEDIA_PLAYER_DOMAIN
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_MAC, CONF_MODEL, CONF_NAME, Platform
-from homeassistant.core import HomeAssistant, SupportsResponse, callback
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -48,6 +48,7 @@ from .const import (
     TV_CORNERS,
 )
 from .coordinator import SamstreamCoordinator
+from .diagnose import DEFAULT_SECONDS, MAX_SECONDS, async_diagnose_camera
 from .frontend import async_setup_frontend
 from .installer import async_bundled_version
 from .notifier import notification_icon, notification_image
@@ -105,6 +106,26 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.http.register_view(SamstreamOnboardToolView())
     hass.http.register_view(SamstreamArtThumbnailView())
     hass.http.register_view(SamstreamArtUploadView())
+
+    async def diagnose_camera(call: ServiceCall) -> dict[str, Any]:
+        return await async_diagnose_camera(
+            hass, call.data["camera"], call.data["seconds"]
+        )
+
+    hass.services.async_register(
+        DOMAIN,
+        "diagnose_camera",
+        diagnose_camera,
+        schema=vol.Schema(
+            {
+                vol.Required("camera"): cv.entity_id,
+                vol.Optional("seconds", default=DEFAULT_SECONDS): vol.All(
+                    vol.Coerce(int), vol.Range(min=2, max=MAX_SECONDS)
+                ),
+            }
+        ),
+        supports_response=SupportsResponse.ONLY,
+    )
     app_schema: VolDictType = {vol.Required(ATTR_APP_ID): cv.string}
     for name, method in (
         ("launch_app", "async_launch_app"),

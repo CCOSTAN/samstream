@@ -86,6 +86,21 @@ upload_art:
       selector:
         boolean:
 
+diagnose_camera:
+  fields:
+    camera:
+      required: true
+      selector:
+        entity:
+          domain: camera
+    seconds:
+      default: 6
+      selector:
+        number:
+          min: 2
+          max: 20
+          unit_of_measurement: s
+
 play_stream:
   target:
     entity:

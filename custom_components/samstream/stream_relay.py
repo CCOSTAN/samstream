@@ -37,6 +37,7 @@ from urllib.parse import urlparse
 
 import aiohttp
 from aiohttp import web
+from homeassistant.components.camera import async_get_stream_source
 from homeassistant.components.camera.helper import get_camera_from_entity_id
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -67,6 +68,12 @@ _LOADED = f"{DOMAIN}_streams_loaded"
 _OPTIONS = f"{DOMAIN}_stream_options"
 # The same options by source, which is what the ffmpeg argument builders know.
 _INPUT_OPTIONS: dict[str, list[str]] = {}
+# {name: camera entity} and the names already opened once since they were
+# published: a camera's source can be a short-lived signed URL (Eufy), so every
+# later open asks the camera for a new one.
+_CAMERA_OF = f"{DOMAIN}_stream_cameras"
+_OPENED = f"{DOMAIN}_stream_opened"
+_FRESH_TIMEOUT = 5.0
 _STORE_VERSION = 1
 _STORE_KEY = f"{DOMAIN}.streams"
 _FFMPEG = "ffmpeg"
@@ -135,6 +142,8 @@ async def _ensure_loaded(hass: HomeAssistant) -> None:
         options = record.get("options")
         if isinstance(options, list) and all(isinstance(o, str) for o in options):
             _INPUT_OPTIONS[source] = options
+        if isinstance(record.get("camera"), str):
+            hass.data.setdefault(_CAMERA_OF, {})[name] = record["camera"]
 
 
 async def _save(hass: HomeAssistant) -> None:
@@ -148,6 +157,11 @@ async def _save(hass: HomeAssistant) -> None:
             **(
                 {"options": _INPUT_OPTIONS[sources[name]]}
                 if sources[name] in _INPUT_OPTIONS
+                else {}
+            ),
+            **(
+                {"camera": hass.data[_CAMERA_OF][name]}
+                if name in hass.data.get(_CAMERA_OF, {})
                 else {}
             ),
         }
@@ -182,6 +196,7 @@ async def async_publish_stream(
     entry: SamstreamConfigEntry,
     source: str,
     input_options: list[str] | None = None,
+    camera: str | None = None,
 ) -> str:
     """Record `source` as servable for this TV; return its (opaque) name.
 
@@ -194,12 +209,44 @@ async def async_publish_stream(
     published: dict[str, set[str]] = hass.data.setdefault(_PUBLISHED, {})
     published.setdefault(name, set()).add(entry.entry_id)
     hass.data.setdefault(_SOURCES, {})[name] = source
+    hass.data.setdefault(_OPENED, set()).discard(name)
+    if camera:
+        hass.data.setdefault(_CAMERA_OF, {})[name] = camera
     if input_options:
         _INPUT_OPTIONS[source] = input_options
     else:
         _INPUT_OPTIONS.pop(source, None)
     await _save(hass)
     return name
+
+
+async def _current_source(hass: HomeAssistant, name: str) -> str | None:
+    """Return the source to open now.
+
+    The first open after publishing uses the published one. Every later open
+    asks the camera for a new source, because a camera can hand out a short-lived
+    signed URL that a reconnect (the corner picture reconnects on its own) would
+    find expired. Falls back to the stored one.
+    """
+    source: str | None = hass.data.get(_SOURCES, {}).get(name)
+    opened: set[str] = hass.data.setdefault(_OPENED, set())
+    camera = hass.data.get(_CAMERA_OF, {}).get(name)
+    if source is None or name not in opened or not camera:
+        opened.add(name)
+        return source
+    try:
+        async with asyncio.timeout(_FRESH_TIMEOUT):
+            fresh = await async_get_stream_source(hass, camera)
+    except HomeAssistantError, TimeoutError:
+        return source
+    if not fresh or fresh == source:
+        return source
+    options = camera_input_options(hass, camera)
+    hass.data[_SOURCES][name] = fresh
+    if options:
+        _INPUT_OPTIONS[fresh] = options
+    _LOGGER.debug("%s gave a new stream source for a reconnect", camera)
+    return fresh
 
 
 def tv_stream_url(hass: HomeAssistant, entry: SamstreamConfigEntry, name: str) -> str:
@@ -245,7 +292,7 @@ class SamstreamStreamView(HomeAssistantView):
         await _ensure_loaded(hass)
         if not _allowed(hass, name, secret):
             return web.Response(status=HTTPStatus.NOT_FOUND)
-        source = hass.data.get(_SOURCES, {}).get(name)
+        source = await _current_source(hass, name)
         if not source:
             return web.Response(status=HTTPStatus.NOT_FOUND)
 
@@ -330,7 +377,7 @@ class SamstreamMjpegView(HomeAssistantView):
         await _ensure_loaded(hass)
         if not _allowed(hass, name, secret):
             return web.Response(status=HTTPStatus.NOT_FOUND)
-        source = hass.data.get(_SOURCES, {}).get(name)
+        source = await _current_source(hass, name)
         if not source:
             return web.Response(status=HTTPStatus.NOT_FOUND)
         size = request.query.get("size", "")

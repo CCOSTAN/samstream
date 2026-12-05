@@ -911,3 +911,56 @@ async def test_mjpeg_relay(
 
     wrong = await client.get(path.replace(setup_entry.data[CONF_TV_SECRET], "nope"))
     assert wrong.status == 404
+
+
+async def test_reconnect_asks_the_camera_for_a_new_source(hass: HomeAssistant) -> None:
+    from custom_components.samstream import stream_relay
+
+    name = "samstream_test"
+    hass.data[stream_relay._SOURCES] = {name: "http://gw/live?token=old"}
+    hass.data[stream_relay._CAMERA_OF] = {name: "camera.door"}
+    hass.data[stream_relay._OPENED] = set()
+
+    with patch(
+        "custom_components.samstream.stream_relay.async_get_stream_source",
+        AsyncMock(return_value="http://gw/live?token=new"),
+    ) as fresh:
+        first = await stream_relay._current_source(hass, name)
+        second = await stream_relay._current_source(hass, name)
+
+    assert first == "http://gw/live?token=old"  # the first open uses what was published
+    assert second == "http://gw/live?token=new"  # a reconnect gets a new one
+    assert fresh.await_count == 1
+    assert hass.data[stream_relay._SOURCES][name] == "http://gw/live?token=new"
+
+
+async def test_diagnose_camera_runs_every_test(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    ran = {"ended_by": "time limit", "parts": 3}
+    with (
+        patch(
+            "custom_components.samstream.diagnose.async_get_stream_source",
+            AsyncMock(return_value="http://gw/live.h264?token=x"),
+        ),
+        patch(
+            "custom_components.samstream.diagnose._read_run",
+            AsyncMock(return_value=ran),
+        ),
+        patch(
+            "custom_components.samstream.diagnose._plain_run",
+            AsyncMock(return_value={"frames_decoded": 90}),
+        ),
+    ):
+        result = await hass.services.async_call(
+            DOMAIN,
+            "diagnose_camera",
+            {"camera": "camera.door", "seconds": 2},
+            blocking=True,
+            return_response=True,
+        )
+
+    assert result["camera"] == "camera.door"
+    assert "token=x" not in result["source"]
+    assert result["1_corner_picture"] == ran
+    assert result["6_plain_decode_without_options"] == {"frames_decoded": 90}

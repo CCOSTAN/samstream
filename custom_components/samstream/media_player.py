@@ -758,7 +758,9 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             input_options or "none",
         )
         with self._timed("stream publish"):
-            name = await async_publish_stream(self.hass, entry, source, input_options)
+            name = await async_publish_stream(
+                self.hass, entry, source, input_options, camera
+            )
         if corner is None:
             corner = (
                 options.get(CONF_CORNER, True)

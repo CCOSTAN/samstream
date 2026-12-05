@@ -2,6 +2,13 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.5b8 (2026-12-05, beta)
+
+### 🔎 A camera test that needs no TV, and a new source on every reconnect
+
+- **New:** `samstream.diagnose_camera` opens a camera the way Samstream does (corner picture, the same source again, full screen copied and re-encoded, plain decode with and without the camera's own options) and returns what ffmpeg found in each. Run it once and attach the log (#15).
+- **Fixed:** some cameras (Eufy gateway) hand out a short-lived signed stream address. Samstream kept the first one, so the corner picture, which reconnects by itself, reopened an expired address over and over. Each reconnect now asks the camera for a new one (#15).
+
 ## 0.4.5b7 (2026-12-05, beta)
 
 ### 🔎 Why the corner picture of a Eufy doorbell stays blank
