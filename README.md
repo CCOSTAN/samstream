@@ -823,6 +823,9 @@ It builds on the work of others:
 - [Blacksuite](https://github.com/Blacksuite) discovered that the video decoder's interrupt rate
   shows playing or paused, measured it, and contributed the probe
   ([#3](https://github.com/Mrslimon/samstream/pull/3)) that playback state is built on.
+- [CCOSTAN](https://github.com/CCOSTAN) reported, privately and with a proposed fix, that the TV relay addresses did
+  not check who was asking and that corner picture addresses stayed valid too long
+  ([security advisory](https://github.com/Mrslimon/samstream/security/advisories/GHSA-r7px-j7hw-gq89)). Fixed in 0.4.6.
 
 ## Issues closed
 

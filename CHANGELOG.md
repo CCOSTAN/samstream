@@ -14,6 +14,8 @@ Assistant on the same LAN, nothing changes.
 
 ### 🔒 Stricter checks on TV relay requests
 
+Reported privately by [CCOSTAN](https://github.com/CCOSTAN); see the [security advisory](https://github.com/Mrslimon/samstream/security/advisories/GHSA-r7px-j7hw-gq89).
+
 - **Changed:** the addresses the Samstream TV app uses (its settings, its commands, the
   full-screen camera stream and the corner camera picture) now answer only a connection that
   comes straight from the TV, from the address Samstream has for it. Forwarded headers from a
