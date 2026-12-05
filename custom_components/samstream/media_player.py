@@ -766,7 +766,9 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         front = _once(current_app)
         if corner and await self._async_something_playing(front):
             size = corner_size or options.get(CONF_CORNER_SIZE, DEFAULT_CORNER_SIZE)
-            fit = corner_fit or options.get(CONF_CORNER_FIT, DEFAULT_CORNER_FIT)
+            corner_picture = corner_fit or options.get(
+                CONF_CORNER_FIT, DEFAULT_CORNER_FIT
+            )
             seconds = duration or options.get(
                 CONF_CORNER_SECONDS, DEFAULT_CORNER_SECONDS
             )
@@ -774,7 +776,7 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
                 "corner": corner_position,
                 "size": size,
                 "seconds": str(max(1, min(MAX_CORNER_SECONDS, round(seconds)))),
-                "url": tv_mjpeg_url(self.hass, entry, name, size, fit),
+                "url": tv_mjpeg_url(self.hass, entry, name, size, corner_picture),
                 "title": label or "",
                 "message": message or "",
                 **text,
