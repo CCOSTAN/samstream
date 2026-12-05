@@ -815,6 +815,22 @@ It builds on the work of others:
   shows playing or paused, measured it, and contributed the probe
   ([#3](https://github.com/Mrslimon/samstream/pull/3)) that playback state is built on.
 
+## Issues closed
+
+Thank you to everyone who reported something. These issues are closed, with what came of each one.
+
+- [#1](https://github.com/Mrslimon/samstream/issues/1) by [ToddAlvord](https://github.com/ToddAlvord): A 2026 S90H shows a 4-digit PIN and setup wanted 8. Setup now takes 4 to 8 digits (0.2.8).
+- [#2](https://github.com/Mrslimon/samstream/issues/2) by [ToddAlvord](https://github.com/ToddAlvord): Only show a stream when the TV is already on. Samstream turns the TV on on purpose, so it is answered with a condition in your automation rather than a change.
+- [#4](https://github.com/Mrslimon/samstream/issues/4) by [ssander96](https://github.com/ssander96): A live doorbell camera in a small pop-up. This became the corner camera.
+- [#5](https://github.com/Mrslimon/samstream/issues/5) by [reitermarkus](https://github.com/reitermarkus): No volume control with a soundbar on the optical output. The TV cannot read that volume, so the slider is hidden there and volume up and down are used (0.3.0).
+- [#7](https://github.com/Mrslimon/samstream/issues/7) by [andkaran](https://github.com/andkaran): Camera streams without audio, and the TV app taking 5 to 10 seconds to start. The slow launch is fixed (0.4.3).
+- [#10](https://github.com/Mrslimon/samstream/issues/10) by [mattbratt](https://github.com/mattbratt): An image and an icon for `samstream.show_notification` (0.4.4).
+- [#13](https://github.com/Mrslimon/samstream/issues/13) by [RedFred69](https://github.com/RedFred69): `play_stream` failed for cameras with an HTTP stream, because an RTSP-only option was added to every source (0.4.5b2).
+- [#17](https://github.com/Mrslimon/samstream/issues/17) by [ericrall](https://github.com/ericrall): A per-call `fit` (contain, cover or fill) for square cameras on `play_stream` (0.4.5b5).
+- [#18](https://github.com/Mrslimon/samstream/issues/18) by [ericrall](https://github.com/ericrall): A `hud: false` option to show only the camera picture (0.4.5b5).
+- [#14](https://github.com/Mrslimon/samstream/issues/14) by [JaronStrypsteen](https://github.com/JaronStrypsteen): adding Samstream to Apps2Samsung. Closed as not planned: the Developer Mode host field holds one address, so installing the TV app still needs it pointed at Home Assistant.
+
+
 ## License
 
 [Apache License 2.0](LICENSE).
