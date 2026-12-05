@@ -366,7 +366,7 @@ class SamstreamMjpegView(HomeAssistantView):
             pass  # The TV went away.
         finally:
             # Before the kill below: None means ffmpeg was still running.
-            exit_code = process.returncode
+            exit_code = getattr(process, "returncode", None)
             with contextlib.suppress(ProcessLookupError):
                 process.kill()
             await process.wait()
@@ -780,7 +780,7 @@ async def _serve(
     finally:
         for task in tasks:
             task.cancel()
-        exit_code = process.returncode  # None: ffmpeg was still running
+        exit_code = getattr(process, "returncode", None)  # None: still running
         await _kill(process)
         await asyncio.sleep(0)  # let the error reader see the last bytes
         # Which side went first tells a camera that stopped from a TV that left.
