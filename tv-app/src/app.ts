@@ -68,6 +68,8 @@ const CLOCK_MS = 10_000;
 const END_FALLBACK_MS = 5_000;
 // A stream that closes under a playing picture is given this long before it counts as over.
 const STREAM_END_GRACE_MS = 1_500;
+// How many of the two-second stream reports are sent to HA's log (about the first 6 s).
+const STAT_NOTES = 3;
 // How long Back waits for HA to hear about it before closing anyway.
 const CLOSE_REPORT_MS = 800;
 
@@ -98,6 +100,8 @@ export class App {
   onNote: ((text: string) => void) | undefined;
   // Bumped on every play(), so a late timer can tell its stream is gone.
   private playToken = 0;
+  // Stream reports sent to HA for the current playback (see STAT_NOTES).
+  private statNotes = 0;
   /** Called before Back closes the app HA opened; resolves when HA has heard. */
   onClosing: (() => Promise<void>) | undefined;
   private readonly noticeScreen: NoticeScreen;
@@ -126,12 +130,20 @@ export class App {
     );
 
     const callbacks: PlayerCallbacks = {
-      onStatus: (state) => this.log(`${this.streamLabel()}: ${state}`),
+      onStatus: (state) => {
+        this.log(`${this.streamLabel()}: ${state}`);
+        // The first few stream reports go to HA too: a black picture shows here
+        // whether the TV decoded frames and at what size.
+        if (state.startsWith("rx ") && this.statNotes++ < STAT_NOTES) {
+          this.onNote?.(state);
+        }
+      },
       onFirstFrame: (elapsed, info) => {
-        this.log(
-          `${this.streamLabel()}: FIRST FRAME ${elapsed} ms` +
-            (info ? `  ${info.codec} ${info.width}x${info.height}` : ""),
-        );
+        const line =
+          `FIRST FRAME ${elapsed} ms` +
+          (info ? `  ${info.codec} ${info.width}x${info.height}` : "");
+        this.log(`${this.streamLabel()}: ${line}`);
+        this.onNote?.(line);
         this.onFirstFrame?.();
       },
       onError: (message) => {
@@ -422,6 +434,7 @@ export class App {
     if (!this.playing) this.clearControls();
     this.current = (index + this.streams.length) % this.streams.length;
     this.playToken++;
+    this.statNotes = 0;
     const stream = this.streams[this.current];
     const player = stream.type === "mse" ? this.mse : this.native;
     this.active?.stop();

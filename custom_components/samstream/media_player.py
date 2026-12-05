@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from aiosamstream import (
     SAMSTREAM_APP_ID,
@@ -87,7 +88,12 @@ from .notifier import (
     async_show_camera,
     async_show_image,
 )
-from .stream_relay import async_publish_stream, tv_mjpeg_url, tv_stream_url
+from .stream_relay import (
+    async_publish_stream,
+    camera_input_options,
+    tv_mjpeg_url,
+    tv_stream_url,
+)
 from .tv_session import (
     current_command,
     set_command,
@@ -738,8 +744,21 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         entry = self.coordinator.config_entry
         options = entry.options
         ensure_tv_secret(self.hass, entry)
+        input_options = camera_input_options(self.hass, camera)
+        # Where it comes from and what the camera asks of ffmpeg, without the query
+        # (a token lives there), to tell raw and timestamped sources apart.
+        parts = urlsplit(source)
+        _LOGGER.debug(
+            "%s: %s gave a %s stream %s%s, ffmpeg input options %s",
+            self.entity_id,
+            camera,
+            parts.scheme,
+            parts.path.rsplit("/", 1)[-1],
+            "" if not parts.query else " (with a query)",
+            input_options or "none",
+        )
         with self._timed("stream publish"):
-            name = await async_publish_stream(self.hass, entry, source)
+            name = await async_publish_stream(self.hass, entry, source, input_options)
         if corner is None:
             corner = (
                 options.get(CONF_CORNER, True)

@@ -2,6 +2,14 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.5b6 (2026-12-05, beta)
+
+### 🔎 Eufy doorbells: open the stream the way Home Assistant does, and say what the TV sees
+
+- **Fixed:** cameras whose source is a raw H.264 stream (Eufy Mega Security gives `live.h264`) have no timestamps. Home Assistant opens them with `use_wallclock_as_timestamps`; Samstream did not, so ffmpeg guessed 25 frames a second. Samstream now reads the camera's own stream options and passes that one on (#13, #15).
+- **Changed:** the debug log now describes what ffmpeg found in the camera stream (format, size, frame rate) and what is sent to the TV (codec, size, re-encoded or copied) in a `TV stream from ... opened` line.
+- **Changed:** the TV app sends the TV's first stream reports to the log as `TV app:` lines: the picture size it decoded and how many frames it showed. A black screen with `frames 0` means the TV refuses the picture; frames above 0 point at the way it is drawn. The TV app is version 0.16.5, so open it once from Home Assistant to update it.
+
 ## 0.4.5b5 (2026-12-05, beta)
 
 ### 🖥️ Full-screen camera: your choice of picture and controls

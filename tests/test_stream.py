@@ -27,14 +27,19 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.samstream.const import CONF_TV_SECRET, DOMAIN
 from custom_components.samstream.stream_relay import (
+    _INPUT_OPTIONS,
     _NO_SOUND,
     _allowed,
+    _ffmpeg_input,
+    _ffmpeg_said,
     async_publish_stream,
+    camera_input_options,
     ffmpeg_args,
     mjpeg_args,
     mse_codec,
     stream_name,
     transcode_args,
+    video_size,
 )
 from custom_components.samstream.tv_session import session_answer, signal_playing
 
@@ -791,6 +796,69 @@ def test_rtsp_transport_only_for_rtsp(source: str, *, rtsp: bool) -> None:
     ):
         assert ("-rtsp_transport" in args) is rtsp
         assert args[args.index("-i") + 1] == source
+
+
+def test_camera_input_options_go_before_the_input() -> None:
+    """Raw H.264 (Eufy) is opened with wallclock timestamps, as Home Assistant does."""
+    source = "http://gateway/api/cameras/X/live.h264?access_token=t"
+    _INPUT_OPTIONS[source] = ["-use_wallclock_as_timestamps", "1"]
+    try:
+        for args in (
+            mjpeg_args(source, (480, 270), "contain"),
+            ffmpeg_args(source),
+            transcode_args(source),
+        ):
+            at = args.index("-use_wallclock_as_timestamps")
+            assert args[at + 1] == "1"
+            assert at < args.index("-i")
+    finally:
+        del _INPUT_OPTIONS[source]
+    assert "-use_wallclock_as_timestamps" not in ffmpeg_args(source)
+
+
+def test_camera_input_options_read_the_entity(hass: HomeAssistant) -> None:
+    camera = MagicMock(stream_options={"use_wallclock_as_timestamps": True})
+    with patch(
+        "custom_components.samstream.stream_relay.get_camera_from_entity_id",
+        return_value=camera,
+    ):
+        assert camera_input_options(hass, "camera.x") == [
+            "-use_wallclock_as_timestamps",
+            "1",
+        ]
+        camera.stream_options = {}
+        assert camera_input_options(hass, "camera.x") == []
+    with patch(
+        "custom_components.samstream.stream_relay.get_camera_from_entity_id",
+        side_effect=HomeAssistantError,
+    ):
+        assert camera_input_options(hass, "camera.x") == []
+
+
+def test_video_size_from_the_init_segment() -> None:
+    header = bytes(76)  # the fields before width and height
+    tkhd = (
+        (92).to_bytes(4, "big")
+        + b"tkhd"
+        + header[:76]
+        + (1440 << 16).to_bytes(4, "big")
+        + (1080 << 16).to_bytes(4, "big")
+    )
+    assert video_size(b"moov" + tkhd) == (1440, 1080)
+    assert video_size(b"moov") is None
+
+
+def test_ffmpeg_notes_split_input_from_trouble() -> None:
+    process = SimpleNamespace(
+        samstream_head=(
+            b"[info] Input #0, h264, from 'http://x/live.h264':\n"
+            b"[info]   Stream #0:0: Video: h264 (High), yuv420p, 2560x1920, 15 fps\n"
+        ),
+        samstream_tail=b"[info] Output #0, mp4\n[error] Connection reset by peer\n",
+    )
+    assert "2560x1920" in _ffmpeg_input(process)
+    assert "h264" in _ffmpeg_input(process)
+    assert _ffmpeg_said(process) == "[error] Connection reset by peer"
 
 
 @pytest.mark.parametrize("audio", [False, True])

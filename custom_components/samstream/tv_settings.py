@@ -30,7 +30,7 @@ from .const import (
     DEFAULT_THEME,
     DOMAIN,
 )
-from .stream_relay import async_publish_stream, tv_stream_url
+from .stream_relay import async_publish_stream, camera_input_options, tv_stream_url
 
 if TYPE_CHECKING:
     from . import SamstreamConfigEntry
@@ -79,7 +79,9 @@ async def async_resolve_cameras(
             if not source:
                 _LOGGER.debug("Camera list: %s has no stream source", camera)
                 continue
-            name = await async_publish_stream(hass, entry, source)
+            name = await async_publish_stream(
+                hass, entry, source, camera_input_options(hass, camera)
+            )
             url = tv_stream_url(hass, entry, name)
         except Exception as err:  # noqa: BLE001 - one bad camera must not break the rest
             _LOGGER.debug("Camera list: skipping %s (%s)", camera, err)

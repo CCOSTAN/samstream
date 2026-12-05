@@ -147,10 +147,17 @@ export class MsePlayer implements StreamPlayer {
     let reports = 0;
     this.statsTimer = setInterval(() => {
       const v = this.video;
+      // Frames the TV decoded and showed (0 with a black screen means it decodes none).
+      const quality = (
+        v as { getVideoPlaybackQuality?: () => VideoPlaybackQuality }
+      ).getVideoPlaybackQuality?.();
       this.callbacks.onStatus(
         `rx ${(this.bytes / 1024).toFixed(0)} KB, queue ${this.queue.length}, ` +
           `buffered ${describeRanges(v.buffered)}, t=${v.currentTime.toFixed(1)}, ` +
-          `ready=${v.readyState}, paused=${v.paused}`,
+          `ready=${v.readyState}, paused=${v.paused}, ` +
+          `size ${v.videoWidth}x${v.videoHeight}, ` +
+          `frames ${quality?.totalVideoFrames ?? "?"} ` +
+          `dropped ${quality?.droppedVideoFrames ?? "?"}, ${this.mime}`,
       );
       if (++reports >= STATS_REPORTS) {
         clearInterval(this.statsTimer);

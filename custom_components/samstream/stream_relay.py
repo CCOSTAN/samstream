@@ -37,6 +37,7 @@ from urllib.parse import urlparse
 
 import aiohttp
 from aiohttp import web
+from homeassistant.components.camera.helper import get_camera_from_entity_id
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
@@ -60,6 +61,12 @@ _PUBLISHED = f"{DOMAIN}_streams"
 _SOURCES = f"{DOMAIN}_stream_sources"
 _STORE = f"{DOMAIN}_stream_store"
 _LOADED = f"{DOMAIN}_streams_loaded"
+# {name: ffmpeg input options} the camera asks for (HA's `stream_options`), kept
+# beside _SOURCES. Raw H.264 (Eufy) has no timestamps of its own and needs
+# `use_wallclock_as_timestamps`, the way Home Assistant's own stream opens it.
+_OPTIONS = f"{DOMAIN}_stream_options"
+# The same options by source, which is what the ffmpeg argument builders know.
+_INPUT_OPTIONS: dict[str, list[str]] = {}
 _STORE_VERSION = 1
 _STORE_KEY = f"{DOMAIN}.streams"
 _FFMPEG = "ffmpeg"
@@ -125,6 +132,9 @@ async def _ensure_loaded(hass: HomeAssistant) -> None:
             continue
         published.setdefault(name, set()).update(entries)
         sources[name] = source
+        options = record.get("options")
+        if isinstance(options, list) and all(isinstance(o, str) for o in options):
+            _INPUT_OPTIONS[source] = options
 
 
 async def _save(hass: HomeAssistant) -> None:
@@ -132,7 +142,15 @@ async def _save(hass: HomeAssistant) -> None:
     published: dict[str, set[str]] = hass.data.get(_PUBLISHED, {})
     sources: dict[str, str] = hass.data.get(_SOURCES, {})
     streams = {
-        name: {"source": sources[name], "entries": sorted(entries)}
+        name: {
+            "source": sources[name],
+            "entries": sorted(entries),
+            **(
+                {"options": _INPUT_OPTIONS[sources[name]]}
+                if sources[name] in _INPUT_OPTIONS
+                else {}
+            ),
+        }
         for name, entries in published.items()
         if name in sources and entries
     }
@@ -142,8 +160,28 @@ async def _save(hass: HomeAssistant) -> None:
     await store.async_save({"streams": streams})
 
 
+def camera_input_options(hass: HomeAssistant, camera: str) -> list[str]:
+    """Return the ffmpeg input options the camera entity asks for (HA `stream_options`).
+
+    An integration whose source is a raw H.264 stream (Eufy Mega Security, for
+    one) sets `use_wallclock_as_timestamps`; without it ffmpeg has to guess the
+    frame times.
+    """
+    try:
+        options = get_camera_from_entity_id(hass, camera).stream_options
+    except HomeAssistantError:
+        return []
+    args: list[str] = []
+    if options.get("use_wallclock_as_timestamps"):
+        args += ["-use_wallclock_as_timestamps", "1"]
+    return args
+
+
 async def async_publish_stream(
-    hass: HomeAssistant, entry: SamstreamConfigEntry, source: str
+    hass: HomeAssistant,
+    entry: SamstreamConfigEntry,
+    source: str,
+    input_options: list[str] | None = None,
 ) -> str:
     """Record `source` as servable for this TV; return its (opaque) name.
 
@@ -156,6 +194,10 @@ async def async_publish_stream(
     published: dict[str, set[str]] = hass.data.setdefault(_PUBLISHED, {})
     published.setdefault(name, set()).add(entry.entry_id)
     hass.data.setdefault(_SOURCES, {})[name] = source
+    if input_options:
+        _INPUT_OPTIONS[source] = input_options
+    else:
+        _INPUT_OPTIONS.pop(source, None)
     await _save(hass)
     return name
 
@@ -319,8 +361,9 @@ class SamstreamMjpegView(HomeAssistantView):
             await process.wait()
             await asyncio.sleep(0)  # let the error reader see the last bytes
             _LOGGER.debug(
-                "TV picture stream from %s ended (ffmpeg said: %s)",
+                "TV picture stream from %s ended (source: %s; ffmpeg said: %s)",
                 _redact(source),
+                _redact(_ffmpeg_input(process)),
                 _redact(_ffmpeg_said(process)) or "nothing",
             )
         return response
@@ -342,6 +385,11 @@ def _rtsp_args(source: str) -> list[str]:
     if source.lower().startswith(("rtsp://", "rtsps://")):
         return ["-rtsp_transport", "tcp"]
     return []
+
+
+def _input_args(source: str) -> list[str]:
+    """Everything that goes before `-i`: RTSP transport and the camera's own options."""
+    return [*_rtsp_args(source), *_INPUT_OPTIONS.get(source, [])]
 
 
 def mjpeg_args(source: str, size: tuple[int, int], fit: str = "contain") -> list[str]:
@@ -368,12 +416,13 @@ def mjpeg_args(source: str, size: tuple[int, int], fit: str = "contain") -> list
         _FFMPEG,
         "-hide_banner",
         "-loglevel",
-        "error",
+        "level+info",
+        "-nostats",
         "-probesize",
         "500000",
         "-analyzeduration",
         "1000000",
-        *_rtsp_args(source),
+        *_input_args(source),
         "-i",
         source,
         "-an",
@@ -428,12 +477,13 @@ def ffmpeg_args(source: str, *, audio: bool = False) -> list[str]:
         _FFMPEG,
         "-hide_banner",
         "-loglevel",
-        "error",
+        "level+info",
+        "-nostats",
         "-probesize",
         "500000",
         "-analyzeduration",
         "1000000",
-        *_rtsp_args(source),
+        *_input_args(source),
         "-i",
         source,
         "-map",
@@ -462,12 +512,13 @@ def transcode_args(source: str, *, audio: bool = False) -> list[str]:
         _FFMPEG,
         "-hide_banner",
         "-loglevel",
-        "error",
+        "level+info",
+        "-nostats",
         "-probesize",
         "500000",
         "-analyzeduration",
         "1000000",
-        *_rtsp_args(source),
+        *_input_args(source),
         "-i",
         source,
         "-map",
@@ -496,13 +547,20 @@ def transcode_args(source: str, *, audio: bool = False) -> list[str]:
 
 
 _STDERR_TAIL = 2000
+_STDERR_HEAD = 3000
+_SIZE_FIELD = 4  # the length that starts every MP4 box
+_TKHD_MIN = 84  # the smallest track header box, which ends with width and height
 
 
-async def _keep_tail(stream: asyncio.StreamReader | None, tail: bytearray) -> None:
-    """Read ffmpeg's error output to the end, keeping only the last bytes."""
+async def _keep_tail(
+    stream: asyncio.StreamReader | None, tail: bytearray, head: bytearray
+) -> None:
+    """Read ffmpeg's output to the end, keeping the first and the last bytes."""
     if stream is None:
         return
     while chunk := await stream.read(4096):
+        if len(head) < _STDERR_HEAD:
+            head += chunk[: _STDERR_HEAD - len(head)]
         tail += chunk
         del tail[:-_STDERR_TAIL]
 
@@ -515,10 +573,11 @@ async def _start_ffmpeg(args: list[str]) -> asyncio.subprocess.Process:
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
-    tail = bytearray()
+    tail, head = bytearray(), bytearray()
     process.samstream_tail = tail  # type: ignore[attr-defined]
+    process.samstream_head = head  # type: ignore[attr-defined]
     process.samstream_reader = asyncio.ensure_future(  # type: ignore[attr-defined]
-        _keep_tail(getattr(process, "stderr", None), tail)
+        _keep_tail(getattr(process, "stderr", None), tail, head)
     )
     return process
 
@@ -526,7 +585,36 @@ async def _start_ffmpeg(args: list[str]) -> asyncio.subprocess.Process:
 def _ffmpeg_said(process: asyncio.subprocess.Process) -> str:
     """Return the last lines ffmpeg printed on its error output, for the debug log."""
     tail = getattr(process, "samstream_tail", b"")
-    return bytes(tail).decode("utf-8", "replace").strip()[-500:]
+    lines = bytes(tail).decode("utf-8", "replace").splitlines()
+    # Informational lines describe the input (see `_ffmpeg_input`); the rest is trouble.
+    problems = [line for line in lines if line.strip() and "[info]" not in line]
+    return "\n".join(problems).strip()[-500:]
+
+
+def _ffmpeg_input(process: asyncio.subprocess.Process) -> str:
+    """Describe what ffmpeg found in the source (format, size, rate), for the log."""
+    head = getattr(process, "samstream_head", b"")
+    found = []
+    for line in bytes(head).decode("utf-8", "replace").splitlines():
+        if "Stream #0" in line and "Video:" in line:
+            found.append(line.split("Stream #", 1)[1].split("[info]")[-1].strip())
+        elif "Input #0," in line:
+            found.append(line.split("Input #0,", 1)[1].split(" from ")[0].strip(" ,"))
+    return "; ".join(found) or "nothing reported"
+
+
+def video_size(init: bytes) -> tuple[int, int] | None:
+    """Return the video track's width and height from an fMP4 init segment (`tkhd`)."""
+    at = init.find(b"tkhd")
+    if at < _SIZE_FIELD:
+        return None
+    size = int.from_bytes(init[at - _SIZE_FIELD : at], "big")
+    box = init[at - _SIZE_FIELD : at - _SIZE_FIELD + size]
+    if len(box) < _TKHD_MIN:
+        return None
+    width = int.from_bytes(box[-8:-4], "big") >> 16
+    height = int.from_bytes(box[-4:], "big") >> 16
+    return (width, height) if width and height else None
 
 
 async def _kill(process: asyncio.subprocess.Process) -> None:
@@ -554,6 +642,15 @@ async def _open_stream(
             msg = "ffmpeg has no output"
             raise ValueError(msg)
         init, codec = await _read_init(process.stdout)
+        await asyncio.sleep(0)  # let the error reader see ffmpeg's description
+        _LOGGER.debug(
+            "TV stream from %s opened. Source: %s. Sending: %s %s%s",
+            _redact(source),
+            _redact(_ffmpeg_input(process)),
+            codec,
+            "x".join(map(str, video_size(init) or ("?", "?"))),
+            ", re-encoded" if source in _NEEDS_TRANSCODE else ", copied",
+        )
         started = True
     finally:
         if not started:
