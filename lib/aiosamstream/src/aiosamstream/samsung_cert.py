@@ -250,6 +250,47 @@ def certificate_duids(certificate: x509.Certificate) -> list[str]:
     ]
 
 
+def describe_certificate(certificate: x509.Certificate) -> dict[str, object]:
+    """Summarize a certificate for a bug report: no key, no email, no DUID values."""
+    subject = certificate.subject
+    try:
+        san = certificate.extensions.get_extension_for_class(
+            x509.SubjectAlternativeName
+        ).value
+        san_count = len(list(san))
+    except x509.ExtensionNotFound:
+        san_count = 0
+    public_key = certificate.public_key()
+    return {
+        "subject_fields": [attr.oid._name for attr in subject],  # noqa: SLF001
+        "subject_cn": _common_name(subject),
+        "has_email": bool(subject.get_attributes_for_oid(NameOID.EMAIL_ADDRESS)),
+        "email_ascii": all(
+            attr.value.isascii()
+            for attr in subject.get_attributes_for_oid(NameOID.EMAIL_ADDRESS)
+            if isinstance(attr.value, str)
+        ),
+        "issuer_cn": _common_name(certificate.issuer),
+        "issuer_org": [
+            str(attr.value)
+            for attr in certificate.issuer.get_attributes_for_oid(
+                NameOID.ORGANIZATION_NAME
+            )
+        ],
+        "not_before": certificate.not_valid_before_utc.isoformat(),
+        "not_after": certificate.not_valid_after_utc.isoformat(),
+        "san_count": san_count,
+        "signature_algorithm": certificate.signature_algorithm_oid._name,  # noqa: SLF001
+        "key_bits": getattr(public_key, "key_size", None),
+        "serial_hex_length": len(f"{certificate.serial_number:x}"),
+    }
+
+
+def _common_name(name: x509.Name) -> str | None:
+    values = name.get_attributes_for_oid(NameOID.COMMON_NAME)
+    return str(values[0].value) if values else None
+
+
 async def _post_csr(
     session: aiohttp.ClientSession,
     url: str,

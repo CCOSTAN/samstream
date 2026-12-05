@@ -15,6 +15,7 @@ from aiosamstream.samsung_cert import (
     SamsungCertError,
     author_csr,
     certificate_duids,
+    describe_certificate,
     distributor_csr,
     parse_callback,
     request_certificates,
@@ -256,3 +257,37 @@ async def test_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(SamsungCertError, match="Cannot reach"):
         async with aiohttp.ClientSession() as session:
             await request_certificates(session, ACCOUNT, KEY, DUIDS)
+
+
+def test_describe_certificate_leaks_no_email_or_duid() -> None:
+    """The summary for bug reports names fields and sizes, never values to hide."""
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name(
+        [
+            x509.NameAttribute(NameOID.COMMON_NAME, "TizenSDK"),
+            x509.NameAttribute(NameOID.EMAIL_ADDRESS, "someone@example.com"),
+        ]
+    )
+    now = dt.datetime.now(dt.UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(12345)
+        .not_valid_before(now)
+        .not_valid_after(now + dt.timedelta(days=1))
+        .add_extension(
+            x509.SubjectAlternativeName(
+                [x509.UniformResourceIdentifier("URN:tizen:deviceid=ABCDEF123456")]
+            ),
+            critical=False,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    info = describe_certificate(cert)
+    assert info["san_count"] == 1
+    assert info["has_email"] is True
+    assert info["key_bits"] == 2048
+    assert "someone@example.com" not in str(info)
+    assert "ABCDEF123456" not in str(info)

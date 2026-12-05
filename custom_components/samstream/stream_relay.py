@@ -88,6 +88,9 @@ _CREDENTIALS_IN_URL = re.compile(r"//[^/@]*@")
 # the TV's own decoder refuses it; the stream copy gets transcoded once to a
 # safe level instead, rather than asking every camera to be reconfigured.
 _TV_SAFE_AVC_CODECS = frozenset({"avc1.640029", "avc1.64002A", "avc1.640033"})
+# A TV decoder tops out at 4096x2160 whatever the level label says (a portrait
+# 1600x2200 doorbell labelled 5.1 went black), so a bigger copy is re-encoded.
+_MAX_COPY_SIZE = (4096, 2160)
 _TRANSCODE_LEVEL = "4.1"  # matches avc1.640029 above
 # AAC-LC: the one sound codec the TV is sent. Cameras mostly speak G.711.
 _AAC_CODEC = "mp4a.40.2"
@@ -723,17 +726,28 @@ async def _open_stream(
     return process, init, codec
 
 
+def _copy_is_safe(codec: str, init: bytes) -> bool:
+    """Tell whether the TV can decode the camera's own video as it is."""
+    if codec != _HEVC_CODEC and codec not in _TV_SAFE_AVC_CODECS:
+        return False
+    size = video_size(init)
+    return size is None or (
+        size[0] <= _MAX_COPY_SIZE[0] and size[1] <= _MAX_COPY_SIZE[1]
+    )
+
+
 async def _open_playable(
     source: str, *, audio: bool
 ) -> tuple[asyncio.subprocess.Process, bytes, str]:
     """Open a stream the TV can decode, transcoding the video if it must be."""
     transcoding = source in _NEEDS_TRANSCODE
     process, init, codec = await _open_stream(source, audio=audio)
-    if not transcoding and codec not in _TV_SAFE_AVC_CODECS and codec != _HEVC_CODEC:
+    if not transcoding and not _copy_is_safe(codec, init):
         _LOGGER.debug(
-            "TV stream from %s: %s not TV-safe, transcoding instead of copying",
+            "TV stream from %s: %s %s not TV-safe, transcoding instead of copying",
             _redact(source),
             codec,
+            "x".join(map(str, video_size(init) or ("?", "?"))),
         )
         await _kill(process)
         _NEEDS_TRANSCODE.add(source)

@@ -11,7 +11,18 @@ from aiosamstream import OcfError, SamsungTV
 from aiosamstream.ocf import release_tv
 from homeassistant.components.media_player.const import DOMAIN as MEDIA_PLAYER_DOMAIN
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_HOST, CONF_MAC, CONF_MODEL, CONF_NAME, Platform
+from homeassistant.const import (
+    ATTR_AREA_ID,
+    ATTR_DEVICE_ID,
+    ATTR_ENTITY_ID,
+    ATTR_FLOOR_ID,
+    ATTR_LABEL_ID,
+    CONF_HOST,
+    CONF_MAC,
+    CONF_MODEL,
+    CONF_NAME,
+    Platform,
+)
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -65,6 +76,16 @@ from .welcome import async_setup_welcome
 _LOGGER = logging.getLogger(__name__)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+# What the Actions page may send to an action without a target.
+_IGNORED_TARGET_KEYS = (
+    ATTR_ENTITY_ID,
+    ATTR_DEVICE_ID,
+    ATTR_AREA_ID,
+    ATTR_FLOOR_ID,
+    ATTR_LABEL_ID,
+    "metadata",
+)
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -122,6 +143,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 vol.Optional("seconds", default=DEFAULT_SECONDS): vol.All(
                     vol.Coerce(int), vol.Range(min=2, max=MAX_SECONDS)
                 ),
+                # The action has no target, but the Actions page can still send
+                # target keys, even empty (#15: "not a valid option at
+                # 'entity_id'. Got None"), and its own `metadata`. Drop them;
+                # any other unknown field is still refused.
+                **{vol.Remove(key): object for key in _IGNORED_TARGET_KEYS},
             }
         ),
         supports_response=SupportsResponse.ONLY,

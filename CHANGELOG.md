@@ -2,6 +2,17 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.5b9 (2026-12-05, beta)
+
+### 📷 Tall cameras, and a fix for `diagnose_camera`
+
+- **Fixed:** a camera picture taller than 2160 pixels (a portrait doorbell at 1600x2200 is one) was passed to the TV at full size when its stream was labelled level 5.1, and the TV showed black. Anything bigger than 4096x2160 is now re-encoded to fit (#15).
+- **Fixed:** `samstream.diagnose_camera` failed with "not a valid option at 'entity_id'" when the Actions page sent an empty target. It now ignores those fields; a misspelt field is still refused (#15).
+
+### 🔑 Install failures: certificate details
+
+- **New:** when the TV refuses an install because of the certificate, the log now says what the certificates look like (issuer, validity, key size, number of TVs, never the email or the TV IDs). **Download diagnostics** has the same summary under `signing` (#20).
+
 ## 0.4.5b8 (2026-12-05, beta)
 
 ### 🔎 A camera test that needs no TV, and a new source on every reconnect

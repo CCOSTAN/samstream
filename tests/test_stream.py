@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -23,7 +23,10 @@ from homeassistant.helpers.dispatcher import (
     async_dispatcher_send,
 )
 from pytest_homeassistant_custom_component.common import MockConfigEntry
-from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
+from pytest_homeassistant_custom_component.typing import (
+    ClientSessionGenerator,
+    WebSocketGenerator,
+)
 
 from custom_components.samstream import stream_relay
 from custom_components.samstream.const import CONF_TV_SECRET, DOMAIN
@@ -31,6 +34,7 @@ from custom_components.samstream.stream_relay import (
     _INPUT_OPTIONS,
     _NO_SOUND,
     _allowed,
+    _copy_is_safe,
     _ffmpeg_input,
     _ffmpeg_said,
     async_publish_stream,
@@ -849,6 +853,36 @@ def test_video_size_from_the_init_segment() -> None:
     assert video_size(b"moov") is None
 
 
+def _init_with_size(width: int, height: int) -> bytes:
+    tkhd = (
+        (92).to_bytes(4, "big")
+        + b"tkhd"
+        + bytes(76)
+        + (width << 16).to_bytes(4, "big")
+        + (height << 16).to_bytes(4, "big")
+    )
+    return b"moov" + tkhd
+
+
+@pytest.mark.parametrize(
+    ("codec", "size", "safe"),
+    [
+        ("avc1.640033", (3840, 2160), True),
+        ("avc1.640029", (1920, 1080), True),
+        # A portrait doorbell labelled level 5.1 went black: too tall for the TV.
+        ("avc1.640033", (1600, 2200), False),
+        ("avc1.640033", (4608, 2592), False),
+        ("avc1.640032", (1920, 1080), False),
+        ("avc1.640033", None, True),
+    ],
+)
+def test_copy_only_when_the_tv_can_decode_the_size(
+    codec: str, size: tuple[int, int] | None, *, safe: bool
+) -> None:
+    init = _init_with_size(*size) if size else b"moov"
+    assert _copy_is_safe(codec, init) is safe
+
+
 def test_ffmpeg_notes_split_input_from_trouble() -> None:
     process = SimpleNamespace(
         samstream_head=(
@@ -935,9 +969,9 @@ async def test_reconnect_asks_the_camera_for_a_new_source(hass: HomeAssistant) -
     assert hass.data[stream_relay._SOURCES][name] == "http://gw/live?token=new"
 
 
-async def test_diagnose_camera_runs_every_test(
-    hass: HomeAssistant, setup_entry: MockConfigEntry
-) -> None:
+@pytest.fixture
+def diagnose_patched() -> Iterator[dict[str, Any]]:
+    """diagnose_camera with the camera and every ffmpeg run faked."""
     ran = {"ended_by": "time limit", "parts": 3}
     with (
         patch(
@@ -953,15 +987,77 @@ async def test_diagnose_camera_runs_every_test(
             AsyncMock(return_value={"frames_decoded": 90}),
         ),
     ):
-        result = await hass.services.async_call(
+        yield ran
+
+
+async def test_diagnose_camera_runs_every_test(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    diagnose_patched: dict[str, Any],
+) -> None:
+    result = await hass.services.async_call(
+        DOMAIN,
+        "diagnose_camera",
+        {"camera": "camera.door", "seconds": 2},
+        blocking=True,
+        return_response=True,
+    )
+
+    assert result is not None
+    assert result["camera"] == "camera.door"
+    assert "token=x" not in result["source"]
+    assert result["1_corner_picture"] == diagnose_patched
+    assert result["6_plain_decode_without_options"] == {"frames_decoded": 90}
+
+
+@pytest.mark.parametrize(
+    ("service_data", "target"),
+    [
+        # Issue #15 (HA 2026.12): "not a valid option at 'entity_id'. Got None".
+        ({"camera": "camera.door", "seconds": 2, "entity_id": None}, None),
+        ({"camera": "camera.door", "seconds": 2}, {"entity_id": None}),
+        ({"camera": "camera.door", "seconds": 2}, {"entity_id": [], "area_id": []}),
+        (
+            {"camera": "camera.door", "seconds": 2, "metadata": {}},
+            {"device_id": None, "floor_id": None, "label_id": None},
+        ),
+    ],
+)
+@pytest.mark.usefixtures("setup_entry")
+async def test_diagnose_camera_from_the_actions_page(
+    hass: HomeAssistant,
+    diagnose_patched: dict[str, Any],
+    hass_ws_client: WebSocketGenerator,
+    service_data: dict[str, Any],
+    target: dict[str, Any] | None,
+) -> None:
+    """The action has no target, yet the Actions page can send target keys."""
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {
+            "type": "call_service",
+            "domain": DOMAIN,
+            "service": "diagnose_camera",
+            "service_data": service_data,
+            **({"target": target} if target is not None else {}),
+            "return_response": True,
+        }
+    )
+    answer = await client.receive_json()
+
+    assert answer["success"], answer
+    assert answer["result"]["response"]["camera"] == "camera.door"
+    assert answer["result"]["response"]["1_corner_picture"] == diagnose_patched
+
+
+async def test_diagnose_camera_still_refuses_a_misspelt_field(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(
             DOMAIN,
             "diagnose_camera",
-            {"camera": "camera.door", "seconds": 2},
+            {"camera": "camera.door", "secounds": 2},
             blocking=True,
             return_response=True,
         )
-
-    assert result["camera"] == "camera.door"
-    assert "token=x" not in result["source"]
-    assert result["1_corner_picture"] == ran
-    assert result["6_plain_decode_without_options"] == {"frames_decoded": 90}

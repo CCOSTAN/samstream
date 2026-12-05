@@ -8,6 +8,8 @@ from typing import Any
 
 from aiosamstream import SAMSTREAM_APP_ID, OcfError
 from aiosamstream.ocf import CloudDevice
+from aiosamstream.samsung_cert import describe_certificate
+from aiosamstream.signing import SigningIdentity
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.const import CONF_MAC
 from homeassistant.core import HomeAssistant
@@ -91,6 +93,11 @@ async def _ocf_resources(device: CloudDevice | None) -> Any:
         return {"error": str(err) or "timed out"}
 
 
+def _chain_summary(identity: SigningIdentity) -> list[dict[str, object]]:
+    """Describe each certificate of a chain (no keys, no email, no DUIDs)."""
+    return [describe_certificate(cert) for cert in identity.chain]
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: SamstreamConfigEntry
 ) -> dict[str, Any]:
@@ -146,6 +153,8 @@ async def async_get_config_entry_diagnostics(
                     "source": signing.source,
                     "expires": signing.expires.isoformat(),
                     "duids": len(signing.duids),
+                    "author": _chain_summary(signing.author),
+                    "distributor": _chain_summary(signing.distributor),
                 }
                 if signing
                 else None

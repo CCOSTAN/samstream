@@ -23,6 +23,7 @@ from aiosamstream import (
 from aiosamstream.samsung_cert import (
     SamsungAccount,
     SamsungCertError,
+    describe_certificate,
     request_author,
     request_distributor,
 )
@@ -348,6 +349,7 @@ async def _async_install(
             tizen = await sdb.platform_version()
             result = await _install_replacing_other_author(sdb, wgt, entry, profile)
         except SdbError as err:
+            _log_certificates(entry, setup, tizen, duid, str(err))
             raise _install_error(entry, setup, tizen, str(err)) from err
         # The notifier rides on the same session. It is best-effort: the web
         # app's on-screen notice is the fallback, so a notifier failure must
@@ -363,6 +365,28 @@ async def _async_install(
     _LOGGER.info("Installed %s on %s", SAMSTREAM_APP_ID, entry.title)
     await entry.runtime_data.coordinator.async_rescan_apps()
     return result
+
+
+def _log_certificates(
+    entry: SamstreamConfigEntry,
+    setup: SigningSetup | None,
+    tizen: tuple[int, int] | None,
+    duid: str,
+    error: str,
+) -> None:
+    """Write what the certificates look like when the TV refuses them."""
+    if setup is None or "certificate" not in error.lower():
+        return
+    _LOGGER.warning(
+        "%s refused the certificates (Tizen %s, DUID length %d, covered: %s). "
+        "Author chain: %s. Distributor chain: %s",
+        entry.title,
+        tizen,
+        len(duid),
+        setup.covers(duid),
+        [describe_certificate(cert) for cert in setup.author.chain],
+        [describe_certificate(cert) for cert in setup.distributor.chain],
+    )
 
 
 def _install_error(
