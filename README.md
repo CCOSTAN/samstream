@@ -732,6 +732,15 @@ Samsung's TVs set some hard limits. Samstream works around what it can; these re
   with many apps answers slowly. Since 0.4.3 it waits at most 6 seconds.
 - A slow *current app* sensor: lower the check interval under **Configure → Network**.
 
+**A camera does not show, and the log says `Refused a request from the Samstream TV app`**
+
+- The TV app's requests are answered only when they come straight from the TV's own address.
+  A reverse proxy, NAT (a guest or NATed VLAN), or a container network that hides the source
+  address (Docker Desktop on Windows or macOS, rootless Docker or Podman) gets in the way. Set
+  Home Assistant's **internal URL** (Settings → System → Network) to Home Assistant's own IPv4
+  address and port, let the TV connect to it without NAT, and give a Home Assistant container
+  host networking. The log line names the address the request came from.
+
 **Install and setup**
 
 - **"The TV did not show the notification":** turn the TV on, open the Samstream app once, try
