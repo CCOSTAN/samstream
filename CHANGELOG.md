@@ -81,6 +81,7 @@ Assistant on the same LAN, nothing changes.
   same source again, full screen copied and re-encoded, a plain decode with and without the
   camera's own options) and returns what ffmpeg found in each. It needs no TV. Run it once and
   attach the log ([#15](https://github.com/Mrslimon/samstream/issues/15)).
+- **Fixed:** `samstream.diagnose_camera` failed with "not a valid option at 'entity_id'" when the Actions page sent an empty target. It now ignores those fields; a misspelt field is still refused ([#15](https://github.com/Mrslimon/samstream/issues/15)).
 - **Changed:** the debug log now says what ffmpeg found in the camera stream and what is sent to
   the TV (codec, size, copied or re-encoded). It also says who ended a stream (the TV or ffmpeg),
   ffmpeg's exit code and last error lines, how much was sent, and how long the first picture
