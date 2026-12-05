@@ -36,7 +36,49 @@ namespace Notifier
         private static readonly string Start =
             DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString("x");
 
-        private static string Dir => Application.Current?.DirectoryInfo?.Data;
+        private static string _folder;
+
+        // The folder our files go in. The data folder the TV names for the app is
+        // not always there (a 2019 Q80 had none, so every file write failed with
+        // "could not find a part of the path"): make it, or fall back to the cache
+        // folder, then the temporary one. The first one that works is kept.
+        internal static string Dir
+        {
+            get
+            {
+                string known = _folder;
+                if (known != null)
+                {
+                    return known;
+                }
+                var info = Application.Current?.DirectoryInfo;
+                foreach (string candidate in new[] { info?.Data, info?.Cache, Path.GetTempPath() })
+                {
+                    if (string.IsNullOrEmpty(candidate))
+                    {
+                        continue;
+                    }
+                    try
+                    {
+                        Directory.CreateDirectory(candidate);
+                        if (Directory.Exists(candidate))
+                        {
+                            if (candidate != info?.Data)
+                            {
+                                Log.Info(Tag, "FILES_FOLDER using " + candidate);
+                            }
+                            _folder = candidate;
+                            return candidate;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error(Tag, "FILES_FOLDER " + candidate + " " + ex.GetType().Name + ": " + ex.Message);
+                    }
+                }
+                return null;
+            }
+        }
 
         // A new, unused path for a file of this kind ("icon", "image", "still").
         public static string NewPath(string kind, string extension)

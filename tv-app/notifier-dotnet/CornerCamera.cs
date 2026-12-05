@@ -395,7 +395,7 @@ namespace Notifier
         // the last connection ended, because only the TV can see that.
         private void Fetch(string url, int run, CancellationToken token)
         {
-            string dir = Application.Current.DirectoryInfo.Data;
+            string dir = Files.Dir;
             int count = 0;
             string note = null;
             while (!token.IsCancellationRequested)
