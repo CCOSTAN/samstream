@@ -25,6 +25,7 @@ from homeassistant.helpers.dispatcher import (
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
+from custom_components.samstream import stream_relay
 from custom_components.samstream.const import CONF_TV_SECRET, DOMAIN
 from custom_components.samstream.stream_relay import (
     _INPUT_OPTIONS,
@@ -914,7 +915,7 @@ async def test_mjpeg_relay(
 
 
 async def test_reconnect_asks_the_camera_for_a_new_source(hass: HomeAssistant) -> None:
-    from custom_components.samstream import stream_relay
+    # ruff: noqa: SLF001
 
     name = "samstream_test"
     hass.data[stream_relay._SOURCES] = {name: "http://gw/live?token=old"}
