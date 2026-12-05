@@ -510,6 +510,8 @@ into `config/custom_components/`, then do steps 2 and 3.
 ## Supported devices
 
 - **Tested:** 2023 QN800C and 2024 Frame (Tizen 9). TVs from 2019 (Tizen 5+) should work.
+- **2020 Q70T (QN65Q70TAFXZA):** Confirmed that the native notifier installs and displays a
+  live corner camera preview while Roku plays over HDMI (locally patched Samstream 0.4.4).
 - **2017 and 2018 (Tizen 3 and 4):** supported since 0.4.0, not yet confirmed on hardware. They
   have no .NET apps, so no native notifications or corner camera. 2016 and older: untested.
 - **Local control (OCF)** needs the TV's SmartThings service, which very old models lack. They
