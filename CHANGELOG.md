@@ -2,6 +2,12 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.5b7 (2026-12-05, beta)
+
+### 🔎 Why the corner picture of a Eufy doorbell stays blank
+
+- **Changed:** the debug log line for a corner (picture) stream now says who ended it (the TV or ffmpeg), ffmpeg's exit code, how many pictures and kilobytes were sent, and how long the first picture took. The full-screen line gets the same: fragments and kilobytes sent, and ffmpeg's exit code. In the last log the Eufy corner stream was opened again every second or so and the log could not say why.
+
 ## 0.4.5b6 (2026-12-05, beta)
 
 ### 🔎 Eufy doorbells: open the stream the way Home Assistant does, and say what the TV sees

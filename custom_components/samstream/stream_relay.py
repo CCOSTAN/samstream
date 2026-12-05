@@ -348,21 +348,39 @@ class SamstreamMjpegView(HomeAssistantView):
                 "Access-Control-Allow-Origin": "*",
             }
         )
+        started = time.monotonic()
+        first: float | None = None  # seconds to the first picture
+        frames = sent = 0
+        ended_by = "the TV closed the connection"
         try:
             await response.prepare(request)
             stdout = process.stdout
             while stdout is not None and (chunk := await stdout.read(65536)):
+                if first is None:
+                    first = time.monotonic() - started
+                frames += chunk.count(b"Content-length:")
+                sent += len(chunk)
                 await response.write(chunk)
+            ended_by = "ffmpeg stopped (the source ended or ffmpeg failed)"
         except ConnectionError, aiohttp.ClientError:
             pass  # The TV went away.
         finally:
+            # Before the kill below: None means ffmpeg was still running.
+            exit_code = process.returncode
             with contextlib.suppress(ProcessLookupError):
                 process.kill()
             await process.wait()
             await asyncio.sleep(0)  # let the error reader see the last bytes
             _LOGGER.debug(
-                "TV picture stream from %s ended (source: %s; ffmpeg said: %s)",
+                "TV picture stream from %s ended after %.1f s: %s, ffmpeg exit %s, "
+                "%d pictures (%d KB), first after %s s (source: %s; ffmpeg said: %s)",
                 _redact(source),
+                time.monotonic() - started,
+                ended_by,
+                exit_code,
+                frames,
+                sent // 1024,
+                "no picture" if first is None else f"{first:.1f}",
                 _redact(_ffmpeg_input(process)),
                 _redact(_ffmpeg_said(process)) or "nothing",
             )
@@ -750,8 +768,9 @@ async def _serve(
         json.dumps({"type": "mse", "value": f'video/mp4; codecs="{codec}"'})
     )
     await socket.send_bytes(init)
+    sent = [0, 0]  # fragments and bytes the TV has been sent
     tasks = [
-        asyncio.ensure_future(_send_fmp4(stdout, socket)),
+        asyncio.ensure_future(_send_fmp4(stdout, socket, sent)),
         asyncio.ensure_future(_until_closed(socket)),
     ]
     started = time.monotonic()
@@ -761,6 +780,7 @@ async def _serve(
     finally:
         for task in tasks:
             task.cancel()
+        exit_code = process.returncode  # None: ffmpeg was still running
         await _kill(process)
         await asyncio.sleep(0)  # let the error reader see the last bytes
         # Which side went first tells a camera that stopped from a TV that left.
@@ -772,10 +792,14 @@ async def _serve(
             else "cancelled"
         )
         _LOGGER.debug(
-            "TV stream from %s ended after %.1f s: %s (ffmpeg said: %s)",
+            "TV stream from %s ended after %.1f s: %s, ffmpeg exit %s, "
+            "%d fragments (%d KB) sent (ffmpeg said: %s)",
             _redact(source),
             time.monotonic() - started,
             who,
+            exit_code,
+            sent[0],
+            sent[1] // 1024,
             _redact(_ffmpeg_said(process)) or "nothing",
         )
         for task in tasks:
@@ -830,9 +854,14 @@ async def _read_init(reader: asyncio.StreamReader) -> tuple[bytes, str]:
 
 
 async def _send_fmp4(
-    reader: asyncio.StreamReader, socket: web.WebSocketResponse
+    reader: asyncio.StreamReader,
+    socket: web.WebSocketResponse,
+    sent: list[int] | None = None,
 ) -> None:
-    """Send whole fragments as they arrive (the init segment already went)."""
+    """Send whole fragments as they arrive (the init segment already went).
+
+    `sent` (fragments, bytes) is kept up to date for the debug log.
+    """
     fragment = b""
     while True:
         kind, box = await _read_box(reader)
@@ -840,4 +869,7 @@ async def _send_fmp4(
         # A moof is useless without its mdat; send them together.
         if kind != b"moof":
             await socket.send_bytes(fragment)
+            if sent is not None:
+                sent[0] += 1
+                sent[1] += len(fragment)
             fragment = b""
