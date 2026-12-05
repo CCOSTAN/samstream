@@ -908,7 +908,7 @@ def test_transcode_fits_video_for_the_tv(*, audio: bool) -> None:
     assert args.count("-vf") == 1
 
 
-async def test_mjpeg_relay(
+async def test_mjpeg_relay(  # noqa: PLR0913, PLR0917
     hass: HomeAssistant,
     setup_entry: MockConfigEntry,
     mock_tv: MagicMock,
