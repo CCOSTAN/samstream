@@ -2,6 +2,12 @@
 
 Every release's section below is what Home Assistant shows in the update dialog.
 
+## 0.4.6b1 (2026-12-05, beta)
+
+### 🖼️ A corner picture that stayed blank on some TVs
+
+- **Fixed:** on some TVs (a 2019 Q80 for one) the corner camera showed its frame and caption but no picture. The TV app's data folder did not exist there, so no picture could be saved, and the app reconnected every second. The app now creates the folder, and falls back to the cache folder if it can't (TV app 0.16.7). Open **Samstream** on the TV once from Home Assistant, or press **Install Samstream app**, to update the TV (#15).
+
 ## 0.4.5b10 (2026-12-05, beta)
 
 ### 🔎 Why the corner picture stays blank on some TVs
