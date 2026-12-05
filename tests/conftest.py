@@ -145,6 +145,19 @@ async def setup_entry(
     return mock_entry
 
 
+TEST_CLIENT = "127.0.0.1"  # where `hass_client_no_auth` connects from
+
+
+def client_is_the_tv(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """Make the test client the TV: TV routes answer only the TV's own address.
+
+    A data-only update: the integration is not reloaded.
+    """
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_HOST: TEST_CLIENT}
+    )
+
+
 @pytest.fixture
 def entity_registry_enabled_by_default() -> Generator[None]:
     """Create entities that are disabled by default as enabled (HA core's fixture)."""

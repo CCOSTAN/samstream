@@ -28,6 +28,7 @@ from custom_components.samstream.tv_settings import (
     package_settings,
 )
 
+from .conftest import client_is_the_tv
 from .test_app_signing import DUID, setup_for
 from .test_stream import RTSP
 
@@ -102,6 +103,7 @@ async def test_settings_view(
         setup_entry, options={CONF_LANGUAGE: "en", CONF_THEME: "dark"}
     )
     await hass.async_block_till_done()
+    client_is_the_tv(hass, setup_entry)
     client = await hass_client_no_auth()
 
     response = await client.get(f"/api/samstream/tv/{secret}/settings")

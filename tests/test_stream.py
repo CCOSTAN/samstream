@@ -48,7 +48,7 @@ from custom_components.samstream.stream_relay import (
 )
 from custom_components.samstream.tv_session import session_answer, signal_playing
 
-from .conftest import YOUTUBE
+from .conftest import YOUTUBE, client_is_the_tv
 
 # `hass_client_no_auth` drives the relay views (real WebSocket upgrades), not
 # the `enable_socket` marker: HA's plugin re-disables sockets after the marker.
@@ -397,6 +397,7 @@ async def open_relay(
             blocking=True,
         )
     path = launched_payload(hass, mock_tv)["stream"]["url"].split("8123", 1)[1]
+    client_is_the_tv(hass, hass.config_entries.async_entries(DOMAIN)[0])
     return await hass_client_no_auth(), path
 
 
@@ -619,6 +620,7 @@ async def test_relay_rejects_wrong_secret_and_unknown_stream(
             blocking=True,
         )
     secret = setup_entry.data[CONF_TV_SECRET]
+    client_is_the_tv(hass, setup_entry)
     client = await hass_client_no_auth()
     name = stream_name(RTSP)
 
@@ -645,6 +647,7 @@ async def test_session_view(
             blocking=True,
         )
     secret = setup_entry.data[CONF_TV_SECRET]
+    client_is_the_tv(hass, setup_entry)
     client = await hass_client_no_auth()
 
     first = await (
@@ -930,6 +933,9 @@ async def test_mjpeg_relay(  # noqa: PLR0913, PLR0917
     mock_tv.launch_app.assert_not_called()
     url = no_notifier["show"].await_args.args[3]["url"]
     path = url.split("8123", 1)[1]
+    assert path.startswith("/api/samstream/corner/")
+    assert setup_entry.data[CONF_TV_SECRET] not in url
+    client_is_the_tv(hass, setup_entry)
     client = await hass_client_no_auth()
     frames = b"--ffmpeg\r\nContent-type: image/jpeg\r\nContent-length: 3\r\n\r\nJPG\r\n"
     ffmpeg = FakeFfmpeg(frames)
@@ -945,13 +951,13 @@ async def test_mjpeg_relay(  # noqa: PLR0913, PLR0917
     assert "-q:v" in ffmpeg.args  # pictures: the one path that transcodes
     assert any("scale=480:270" in arg for arg in ffmpeg.args)
 
-    wrong = await client.get(path.replace(setup_entry.data[CONF_TV_SECRET], "nope"))
+    wrong = await client.get("/api/samstream/corner/nope")
     assert wrong.status == 404
 
     # A reconnect says why the TV dropped the last connection; it is logged.
     ffmpeg = FakeFfmpeg(frames)
     with patch(SUBPROCESS, ffmpeg), caplog.at_level("DEBUG"):
-        noted = await client.get(f"{path}&note=read 1 pictures, then: stream ended")
+        noted = await client.get(f"{path}?note=read 1 pictures, then: stream ended")
         assert (await noted.content.read(len(frames))) == frames
         noted.close()
         await asyncio.wait_for(ffmpeg.killed.wait(), 5)

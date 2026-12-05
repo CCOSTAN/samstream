@@ -8,10 +8,20 @@ view sends as WebSocket MSE on HA's own port:
 
     ws://<ha>:8123/api/samstream/tv/{secret}/stream/{name}
 
-Only names HA published for that TV are served, and only with that TV's
-secret. `name` is a hash of the source, never the source itself: nothing
+Only names HA published for that TV are served, only with that TV's secret,
+and only on a connection that comes straight from the TV's own address
+(tv_peer.py). `name` is a hash of the source, never the source itself: nothing
 below ever sends or logs a raw URL, since `async_get_stream_source` can
 return one with credentials embedded.
+
+The corner camera gets pictures (MJPEG) instead, from a one-off address:
+
+    http://<ha>:8123/api/samstream/corner/{token}
+
+`token` is random, kept in memory only (never stored), and lives as long as
+the corner box on the TV: it is revoked when the box's time is up, when Home
+Assistant closes the box, or when another camera replaces it. Its camera
+source is kept in memory too, never in the stream store.
 
 This deliberately does not go through HA's go2rtc integration: go2rtc's own
 `hass.data` object is that integration's internal client, not a public API,
@@ -31,23 +41,30 @@ import logging
 import re
 import secrets
 import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from functools import partial
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlparse
+from urllib.parse import ParseResult, urlparse
 
 import aiohttp
 from aiohttp import web
 from homeassistant.components.camera import async_get_stream_source
 from homeassistant.components.camera.helper import get_camera_from_entity_id
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.storage import Store
 
 from .const import CONF_CAMERA_SOUND, CONF_TV_SECRET, DOMAIN
+from .tv_peer import async_from_tv
 
 if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigEntry
+
     from . import SamstreamConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
@@ -101,6 +118,11 @@ _AUDIO_START_TIMEOUT = 6.0
 # Then it opens without sound straight away for this long, so only one opening
 # waits; after that sound is tried again (the camera may have been busy).
 _NO_SOUND_SECONDS = 3600.0
+# {token: CornerPreview}: the corner pictures a TV may fetch right now.
+_PREVIEWS = f"{DOMAIN}_corner_previews"
+# A corner address outlives its box by this much: the TV starts the box's own
+# timer only once Home Assistant's request reached it.
+CORNER_PREVIEW_GRACE = 5.0
 
 
 # A camera URL can carry its key in the query (Eufy: `access_token=`).
@@ -252,31 +274,111 @@ async def _current_source(hass: HomeAssistant, name: str) -> str | None:
     return fresh
 
 
-def tv_stream_url(hass: HomeAssistant, entry: SamstreamConfigEntry, name: str) -> str:
-    """WebSocket URL the TV app opens for a published stream."""
+def _local_base(hass: HomeAssistant) -> ParseResult:
+    """Home Assistant's internal URL: the TV is on the local network."""
     try:
         base = get_url(hass, allow_external=False, allow_cloud=False)
     except NoURLAvailableError as err:
         raise HomeAssistantError(
             translation_domain=DOMAIN, translation_key="no_internal_url"
         ) from err
-    parsed = urlparse(base)
+    return urlparse(base)
+
+
+def tv_stream_url(hass: HomeAssistant, entry: SamstreamConfigEntry, name: str) -> str:
+    """WebSocket URL the TV app opens for a published stream."""
+    parsed = _local_base(hass)
     scheme = "wss" if parsed.scheme == "https" else "ws"
     secret = entry.data[CONF_TV_SECRET]
     return f"{scheme}://{parsed.netloc}/api/samstream/tv/{secret}/stream/{name}"
 
 
-def tv_mjpeg_url(
+@dataclass(slots=True)
+class CornerPreview:
+    """One corner camera box on one TV: what it shows, and who reads it now."""
+
+    entry_id: str
+    source: str
+    camera: str | None
+    input_options: list[str]
+    size: str
+    fit: str
+    expires: float = 0.0  # loop time
+    cancel_expiry: CALLBACK_TYPE | None = None
+    # The request streaming it now: a reconnect from the TV replaces it.
+    reader: asyncio.Task[Any] | None = None
+    # Opened once already: a reconnect asks the camera for a new source.
+    opened: bool = False
+    readers: int = field(default=0)  # connections so far, for the debug log
+
+
+def publish_corner_preview(  # noqa: PLR0913 - what the box shows
     hass: HomeAssistant,
     entry: SamstreamConfigEntry,
-    name: str,
+    *,
+    source: str,
+    camera: str | None,
+    input_options: list[str],
     size: str,
-    fit: str = "contain",
-) -> str:
-    """HTTP URL of the picture stream (MJPEG) the corner camera on the TV shows."""
-    ws = tv_stream_url(hass, entry, name)
-    url = ws.replace("ws", "http", 1).replace("/stream/", "/mjpeg/", 1)
-    return f"{url}?size={size}&fit={fit}"
+    fit: str,
+    seconds: float,
+) -> tuple[str, str]:
+    """Make a one-off picture address for a corner box; return (token, URL).
+
+    Valid for `seconds` (plus a short grace) unless armed again or revoked.
+    Nothing here is stored: a restart forgets it.
+    """
+    parsed = _local_base(hass)
+    token = secrets.token_urlsafe(32)
+    hass.data.setdefault(_PREVIEWS, {})[token] = CornerPreview(
+        entry_id=entry.entry_id,
+        source=source,
+        camera=camera,
+        input_options=list(input_options),
+        size=size,
+        fit=fit,
+    )
+    arm_corner_preview(hass, token, seconds)
+    return token, f"{parsed.scheme}://{parsed.netloc}/api/samstream/corner/{token}"
+
+
+@callback
+def arm_corner_preview(hass: HomeAssistant, token: str, seconds: float) -> None:
+    """(Re)start the time a corner address stays valid: `seconds` from now."""
+    preview: CornerPreview | None = hass.data.get(_PREVIEWS, {}).get(token)
+    if preview is None:
+        return
+    if preview.cancel_expiry is not None:
+        preview.cancel_expiry()
+    delay = seconds + CORNER_PREVIEW_GRACE
+    preview.expires = hass.loop.time() + delay
+    preview.cancel_expiry = async_call_later(
+        hass, delay, partial(_expire_corner_preview, hass, token)
+    )
+
+
+@callback
+def _expire_corner_preview(hass: HomeAssistant, token: str, _now: datetime) -> None:
+    preview: CornerPreview | None = hass.data.get(_PREVIEWS, {}).get(token)
+    if preview is not None:
+        preview.cancel_expiry = None  # it just ran
+    revoke_corner_preview(hass, token)
+
+
+@callback
+def revoke_corner_preview(hass: HomeAssistant, token: str | None) -> None:
+    """Forget a corner address and stop its picture stream (ffmpeg included)."""
+    if token is None:
+        return
+    preview: CornerPreview | None = hass.data.get(_PREVIEWS, {}).pop(token, None)
+    if preview is None:
+        return
+    if preview.cancel_expiry is not None:
+        preview.cancel_expiry()
+        preview.cancel_expiry = None
+    if preview.reader is not None:
+        # Its `finally` kills ffmpeg; the TV's next try gets a 404.
+        preview.reader.cancel()
 
 
 class SamstreamStreamView(HomeAssistantView):
@@ -293,7 +395,8 @@ class SamstreamStreamView(HomeAssistantView):
         """Upgrade to WebSocket and stream fMP4 until either side stops."""
         hass = request.app[KEY_HASS]
         await _ensure_loaded(hass)
-        if not _allowed(hass, name, secret):
+        entry = _published_for(hass, name, secret)
+        if entry is None or not await async_from_tv(hass, request, entry):
             return web.Response(status=HTTPStatus.NOT_FOUND)
         source = await _current_source(hass, name)
         if not source:
@@ -327,14 +430,19 @@ def _drop_heartbeat(socket: web.WebSocketResponse) -> None:
         cancel()
 
 
-def _allowed(hass: HomeAssistant, name: str, secret: str) -> bool:
-    """Tell whether `secret` is a TV the stream `name` was published for."""
+def _published_for(hass: HomeAssistant, name: str, secret: str) -> ConfigEntry | None:
+    """Return the TV owning `secret`, if the stream `name` was published for it."""
     for entry_id in hass.data.get(_PUBLISHED, {}).get(name, ()):
         entry = hass.config_entries.async_get_entry(entry_id)
         known = entry.data.get(CONF_TV_SECRET) if entry else None
-        if known and secrets.compare_digest(str(known), secret):
-            return True
-    return False
+        if entry and known and secrets.compare_digest(str(known), secret):
+            return entry
+    return None
+
+
+def _allowed(hass: HomeAssistant, name: str, secret: str) -> bool:
+    """Tell whether `secret` is a TV the stream `name` was published for."""
+    return _published_for(hass, name, secret) is not None
 
 
 def _sound_wanted(hass: HomeAssistant, secret: str) -> bool:
@@ -360,84 +468,136 @@ async def _wait_for_request(socket: web.WebSocketResponse) -> str | None:
     return None
 
 
+async def _preview_source(hass: HomeAssistant, preview: CornerPreview) -> str:
+    """Return the source to open now (see `_current_source`, for a corner box).
+
+    The first connection uses the source the box was made with. A reconnect
+    asks the camera for a new one, since it can hand out short-lived signed
+    URLs. Kept in memory only.
+    """
+    if not preview.opened or not preview.camera:
+        preview.opened = True
+        return preview.source
+    try:
+        async with asyncio.timeout(_FRESH_TIMEOUT):
+            fresh = await async_get_stream_source(hass, preview.camera)
+    except HomeAssistantError, TimeoutError:
+        return preview.source
+    if fresh and fresh != preview.source:
+        preview.source = fresh
+        preview.input_options = camera_input_options(hass, preview.camera)
+        _LOGGER.debug("%s gave a new stream source for a reconnect", preview.camera)
+    return preview.source
+
+
 class SamstreamMjpegView(HomeAssistantView):
-    """Serve a published stream as MJPEG, for the corner camera.
+    """Serve a corner box's camera as MJPEG, to the TV showing the box.
 
     The corner camera is drawn over another app, which holds the TV's video
     decoder, so it is sent as pictures. This transcodes (unlike the MSE view),
     so it only runs while a TV shows a camera in a corner.
+
+    One connection per box: the TV reconnects about a second after any drop,
+    and that new connection replaces the old one (whose ffmpeg is stopped),
+    because Home Assistant may not have seen the old one end yet.
     """
 
-    url = "/api/samstream/tv/{secret}/mjpeg/{name}"
+    url = "/api/samstream/corner/{token}"
     name = "api:samstream:tv_mjpeg"
     requires_auth = False
 
-    async def get(
-        self, request: web.Request, secret: str, name: str
-    ) -> web.StreamResponse:
-        """Stream JPEG frames until the TV stops reading."""
+    async def get(self, request: web.Request, token: str) -> web.StreamResponse:
+        """Stream JPEG frames until the TV stops reading or the box goes."""
         hass = request.app[KEY_HASS]
-        await _ensure_loaded(hass)
-        if not _allowed(hass, name, secret):
+        previews: dict[str, CornerPreview] = hass.data.get(_PREVIEWS, {})
+        preview = previews.get(token)
+        entry = (
+            hass.config_entries.async_get_entry(preview.entry_id) if preview else None
+        )
+        if (
+            preview is None
+            or entry is None
+            or not await async_from_tv(hass, request, entry)
+            # The box can have gone while the address was checked.
+            or previews.get(token) is not preview
+            or hass.loop.time() >= preview.expires
+        ):
             return web.Response(status=HTTPStatus.NOT_FOUND)
-        source = await _current_source(hass, name)
-        if not source:
-            return web.Response(status=HTTPStatus.NOT_FOUND)
-        size = request.query.get("size", "")
         if note := request.query.get("note", ""):
             # Why the TV dropped its last picture connection (only it can see).
             _LOGGER.debug("TV app corner picture, last connection: %s", note[:300])
-        process = await _start_ffmpeg(
-            mjpeg_args(
-                source,
-                PICTURE_SIZES.get(size, PICTURE_SIZES["medium"]),
-                request.query.get("fit", "contain"),
-            )
-        )
-        response = web.StreamResponse(
-            headers={
-                "Content-Type": f"multipart/x-mixed-replace;boundary={MJPEG_BOUNDARY}",
-                "Cache-Control": "no-cache",
-                "Access-Control-Allow-Origin": "*",
-            }
-        )
-        started = time.monotonic()
-        first: float | None = None  # seconds to the first picture
-        frames = sent = 0
-        ended_by = "the TV closed the connection"
+        task = asyncio.current_task()
+        if preview.reader is not None and preview.reader is not task:
+            preview.reader.cancel()  # the TV's earlier connection, replaced
+        preview.reader = task
+        preview.readers += 1
         try:
-            await response.prepare(request)
-            stdout = process.stdout
-            while stdout is not None and (chunk := await stdout.read(65536)):
-                if first is None:
-                    first = time.monotonic() - started
-                frames += chunk.count(b"Content-length:")
-                sent += len(chunk)
-                await response.write(chunk)
-            ended_by = "ffmpeg stopped (the source ended or ffmpeg failed)"
-        except ConnectionError, aiohttp.ClientError:
-            pass  # The TV went away.
+            return await _send_pictures(hass, request, preview)
         finally:
-            # Before the kill below: None means ffmpeg was still running.
-            exit_code = getattr(process, "returncode", None)
-            with contextlib.suppress(ProcessLookupError):
-                process.kill()
-            await process.wait()
-            await asyncio.sleep(0)  # let the error reader see the last bytes
-            _LOGGER.debug(
-                "TV picture stream from %s ended after %.1f s: %s, ffmpeg exit %s, "
-                "%d pictures (%d KB), first after %s s (source: %s; ffmpeg said: %s)",
-                _redact(source),
-                time.monotonic() - started,
-                ended_by,
-                exit_code,
-                frames,
-                sent // 1024,
-                "no picture" if first is None else f"{first:.1f}",
-                _redact(_ffmpeg_input(process)),
-                _redact(_ffmpeg_said(process)) or "nothing",
-            )
-        return response
+            if preview.reader is task:
+                preview.reader = None
+
+
+async def _send_pictures(
+    hass: HomeAssistant, request: web.Request, preview: CornerPreview
+) -> web.StreamResponse:
+    """Run ffmpeg for one corner connection and send what it makes."""
+    source = await _preview_source(hass, preview)
+    process = await _start_ffmpeg(
+        mjpeg_args(
+            source,
+            PICTURE_SIZES.get(preview.size, PICTURE_SIZES["medium"]),
+            preview.fit,
+            input_options=preview.input_options,
+        )
+    )
+    response = web.StreamResponse(
+        headers={
+            "Content-Type": f"multipart/x-mixed-replace;boundary={MJPEG_BOUNDARY}",
+            "Cache-Control": "no-store",
+        }
+    )
+    started = time.monotonic()
+    first: float | None = None  # seconds to the first picture
+    frames = sent = 0
+    ended_by = "the TV closed the connection"
+    try:
+        await response.prepare(request)
+        stdout = process.stdout
+        while stdout is not None and (chunk := await stdout.read(65536)):
+            if first is None:
+                first = time.monotonic() - started
+            frames += chunk.count(b"Content-length:")
+            sent += len(chunk)
+            await response.write(chunk)
+        ended_by = "ffmpeg stopped (the source ended or ffmpeg failed)"
+    except ConnectionError, aiohttp.ClientError:
+        pass  # The TV went away.
+    except asyncio.CancelledError:
+        ended_by = "the box closed, or the TV connected again"
+        raise
+    finally:
+        # Before the kill below: None means ffmpeg was still running.
+        exit_code = getattr(process, "returncode", None)
+        with contextlib.suppress(ProcessLookupError):
+            process.kill()
+        await process.wait()
+        await asyncio.sleep(0)  # let the error reader see the last bytes
+        _LOGGER.debug(
+            "TV picture stream %d from %s ended after %.1f s: %s, ffmpeg exit %s, "
+            "%d pictures (%d KB), first after %s s (source: %s; ffmpeg said: %s)",
+            preview.readers,
+            _redact(source),
+            time.monotonic() - started,
+            ended_by,
+            exit_code,
+            frames,
+            sent // 1024,
+            "no picture" if first is None else f"{first:.1f}",
+            _redact(_ffmpeg_input(process)),
+            _redact(_ffmpeg_said(process)) or "nothing",
+        )
+    return response
 
 
 MJPEG_BOUNDARY = "ffmpeg"  # ffmpeg's mpjpeg muxer default
@@ -463,11 +623,19 @@ def _input_args(source: str) -> list[str]:
     return [*_rtsp_args(source), *_INPUT_OPTIONS.get(source, [])]
 
 
-def mjpeg_args(source: str, size: tuple[int, int], fit: str = "contain") -> list[str]:
+def mjpeg_args(
+    source: str,
+    size: tuple[int, int],
+    fit: str = "contain",
+    *,
+    input_options: list[str] | None = None,
+) -> list[str]:
     """Decode the restream to 8 JPEG frames a second at `size` (multipart).
 
     `fit` is how it fills the box, as in the TV app: `contain` letterboxes (never
     stretched), `cover` fills the box and crops the overflow, `fill` stretches.
+    `input_options` are the camera's own ffmpeg options; without them, those
+    recorded for `source` when it was published are used.
     """
     width, height = size
     if fit == "fill":
@@ -493,7 +661,11 @@ def mjpeg_args(source: str, size: tuple[int, int], fit: str = "contain") -> list
         "500000",
         "-analyzeduration",
         "1000000",
-        *_input_args(source),
+        *(
+            _input_args(source)
+            if input_options is None
+            else [*_rtsp_args(source), *input_options]
+        ),
         "-i",
         source,
         "-an",

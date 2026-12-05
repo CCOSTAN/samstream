@@ -31,6 +31,7 @@ from .const import (
     DOMAIN,
 )
 from .stream_relay import async_publish_stream, camera_input_options, tv_stream_url
+from .tv_peer import async_from_tv
 
 if TYPE_CHECKING:
     from . import SamstreamConfigEntry
@@ -135,7 +136,10 @@ def add_package_settings(wgt: bytes, payload: dict[str, object]) -> bytes:
 
 
 class SamstreamTvSettingsView(HomeAssistantView):
-    """GET /api/samstream/tv/{secret}/settings, authorized by the TV secret."""
+    """GET /api/samstream/tv/{secret}/settings, for the TV owning the secret only.
+
+    Answered only when the request comes straight from that TV (tv_peer.py).
+    """
 
     url = "/api/samstream/tv/{secret}/settings"
     name = "api:samstream:tv_settings"
@@ -148,5 +152,7 @@ class SamstreamTvSettingsView(HomeAssistantView):
         for entry in hass.config_entries.async_entries(DOMAIN):
             known = entry.data.get(CONF_TV_SECRET)
             if known and secrets.compare_digest(str(known), secret):
+                if not await async_from_tv(hass, request, entry):
+                    break
                 return self.json(tv_settings(entry), headers=_CORS)
         return self.json_message("Unknown TV", HTTPStatus.NOT_FOUND, headers=_CORS)

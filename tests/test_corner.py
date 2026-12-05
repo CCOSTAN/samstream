@@ -12,6 +12,7 @@ from homeassistant.core_config import async_process_ha_core_config
 from homeassistant.util import dt as dt_util
 
 from custom_components.samstream.const import CONF_TV_SECRET, DOMAIN
+from custom_components.samstream.stream_relay import _PREVIEWS, CornerPreview
 from custom_components.samstream.tv_session import session_answer
 
 from .conftest import HOST, YOUTUBE
@@ -66,6 +67,11 @@ def view(notifier: dict[str, AsyncMock]) -> dict[str, str]:
     return notifier["show"].await_args.args[3]
 
 
+def preview_of(hass: HomeAssistant, url: str) -> CornerPreview:
+    """The corner box behind a picture address (kept in memory only)."""
+    return hass.data[_PREVIEWS][url.rsplit("/", 1)[1]]
+
+
 def command(hass: HomeAssistant) -> dict | None:
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     return session_answer(hass, entry, 0)["command"]
@@ -85,11 +91,17 @@ async def test_corner_over_an_app(
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     secret = entry.data[CONF_TV_SECRET]
     assert notifier["show"].await_args.args[1:3] == (HOST, secret)
-    assert view(notifier) == {
+    shown = view(notifier)
+    # A one-off picture address: no TV secret, no camera, nothing stored.
+    assert shown["url"].startswith("http://192.168.1.5:8123/api/samstream/corner/")
+    assert secret not in shown["url"]
+    assert preview_of(hass, shown["url"]).size == "large"
+    assert preview_of(hass, shown["url"]).fit == "contain"
+    assert shown == {
         "corner": "top_right",
         "size": "large",
         "seconds": "30",
-        "url": f"http://192.168.1.5:8123/api/samstream/tv/{secret}/mjpeg/cam?size=large&fit=contain",
+        "url": shown["url"],
         "title": "Front door",
         "message": "شخص عند الباب",
         "text_position": "bottom",
@@ -117,7 +129,8 @@ async def test_corner_follows_the_cameras_settings(
     shown = view(notifier)
     assert shown["corner"] == "bottom_left"
     assert shown["size"] == "small"
-    assert shown["url"].endswith("?size=small&fit=cover")
+    assert preview_of(hass, shown["url"]).size == "small"
+    assert preview_of(hass, shown["url"]).fit == "cover"
     assert shown["seconds"] == "90"
     assert (shown["text_position"], shown["text_size"]) == ("top", "extra_large")
 
@@ -128,7 +141,7 @@ async def test_corner_fit_can_be_set_per_call(
     set_options(hass, corner_fit="contain")
     await hass.async_block_till_done()
     await play(hass, corner_fit="fill")
-    assert view(notifier)["url"].endswith("&fit=fill")
+    assert preview_of(hass, view(notifier)["url"]).fit == "fill"
 
 
 async def test_action_fields_win_over_the_settings(

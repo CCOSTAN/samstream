@@ -89,9 +89,11 @@ from .notifier import (
     async_show_image,
 )
 from .stream_relay import (
+    arm_corner_preview,
     async_publish_stream,
     camera_input_options,
-    tv_mjpeg_url,
+    publish_corner_preview,
+    revoke_corner_preview,
     tv_stream_url,
 )
 from .tv_session import (
@@ -130,6 +132,10 @@ INPUT_DELAY_SECONDS = 2
 # Starting the notifier over sdb: this many health checks, half a second apart.
 NOTIFIER_START_CHECKS = 10
 NOTIFIER_START_SECONDS = 6
+# Longest a corner attempt can take (notifier start included, with room for the
+# notifier's own request timeouts): a corner picture address stays valid that
+# long before the box is up.
+CORNER_SHOW_WINDOW = 60
 # `duration` counts from the first frame; if the app never reports one (a
 # stream error, an old app), the return still comes this much later.
 FIRST_FRAME_WAIT_SECONDS = 30
@@ -251,6 +257,8 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         self._duration: float | None = None
         # Set while the last camera went to the corner: when the TV removes it.
         self._corner_until: float | None = None
+        # The corner box's one-off picture address (stream_relay.py), if any.
+        self._corner_token: str | None = None
         # Command awaiting its first frame, and when it was asked for (debug log).
         self._awaited_frame: tuple[int, float] | None = None
 
@@ -274,9 +282,11 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
         self.async_on_remove(self.coordinator.async_add_listener(self._screen_changed))
 
     async def async_will_remove_from_hass(self) -> None:
-        """Drop a pending timed return."""
+        """Drop a pending timed return and the corner box's picture address."""
         self._cancel_timed_return()
         self._drop_home_return()
+        revoke_corner_preview(self.hass, self._corner_token)
+        self._corner_token = None
         await super().async_will_remove_from_hass()
 
     @property
@@ -757,10 +767,6 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             "" if not parts.query else " (with a query)",
             input_options or "none",
         )
-        with self._timed("stream publish"):
-            name = await async_publish_stream(
-                self.hass, entry, source, input_options, camera
-            )
         if corner is None:
             corner = (
                 options.get(CONF_CORNER, True)
@@ -790,23 +796,57 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
             corner_picture = corner_fit or options.get(
                 CONF_CORNER_FIT, DEFAULT_CORNER_FIT
             )
-            seconds = duration or options.get(
-                CONF_CORNER_SECONDS, DEFAULT_CORNER_SECONDS
+            seconds = max(
+                1,
+                min(
+                    MAX_CORNER_SECONDS,
+                    round(
+                        duration
+                        or options.get(CONF_CORNER_SECONDS, DEFAULT_CORNER_SECONDS)
+                    ),
+                ),
+            )
+            # A one-off address for this box only, never stored (stream_relay.py).
+            # Until the box is up it must outlast a notifier start; it is armed
+            # for the box's own time once the TV shows it, revoked otherwise.
+            token, picture_url = publish_corner_preview(
+                self.hass,
+                entry,
+                source=source,
+                camera=camera,
+                input_options=input_options,
+                size=size,
+                fit=corner_picture,
+                seconds=seconds + CORNER_SHOW_WINDOW,
             )
             view = {
                 "corner": corner_position,
                 "size": size,
-                "seconds": str(max(1, min(MAX_CORNER_SECONDS, round(seconds)))),
-                "url": tv_mjpeg_url(self.hass, entry, name, size, corner_picture),
+                "seconds": str(seconds),
+                "url": picture_url,
                 "title": label or "",
                 "message": message or "",
                 **text,
             }
-            with self._timed("corner attempt"):
-                shown = await self._async_show_corner(view)
+            shown = False
+            try:
+                with self._timed("corner attempt"):
+                    shown = await self._async_show_corner(view)
+            finally:
+                if not shown:
+                    revoke_corner_preview(self.hass, token)
             if shown:
+                # Its time counts from now: the notifier may have needed a start.
+                arm_corner_preview(self.hass, token, seconds)
+                # The TV replaced the earlier box; its address goes too.
+                revoke_corner_preview(self.hass, self._corner_token)
+                self._corner_token = token
                 self._log_elapsed("play_stream done, in the corner,", started)
                 return
+        with self._timed("stream publish"):
+            name = await async_publish_stream(
+                self.hass, entry, source, input_options, camera
+            )
         stream_url = tv_stream_url(self.hass, entry, name)
         await self._async_take_over(
             {
@@ -898,6 +938,9 @@ class SamstreamMediaPlayer(SamstreamEntity, MediaPlayerEntity):
 
     async def _async_close_corner(self) -> None:
         showing = self._corner_showing()
+        # Whether or not the box is still up, its picture address goes now.
+        revoke_corner_preview(self.hass, self._corner_token)
+        self._corner_token = None
         self._corner_until = None
         if showing:
             entry = self.coordinator.config_entry

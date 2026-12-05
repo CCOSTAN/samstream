@@ -21,6 +21,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
 from .const import CONF_TV_SECRET, DOMAIN
+from .tv_peer import async_from_tv
 from .tv_settings import tv_settings
 
 _LOGGER = logging.getLogger(__name__)
@@ -93,7 +94,10 @@ def session_answer(
 
 
 class SamstreamTvSessionView(HomeAssistantView):
-    """GET /api/samstream/tv/{secret}/session, authorized by the TV secret."""
+    """GET /api/samstream/tv/{secret}/session, for the TV owning the secret only.
+
+    Answered only when the request comes straight from that TV (tv_peer.py).
+    """
 
     url = "/api/samstream/tv/{secret}/session"
     name = "api:samstream:tv_session"
@@ -111,6 +115,8 @@ class SamstreamTvSessionView(HomeAssistantView):
         for entry in hass.config_entries.async_entries(DOMAIN):
             known = entry.data.get(CONF_TV_SECRET)
             if known and secrets.compare_digest(str(known), secret):
+                if not await async_from_tv(hass, request, entry):
+                    break
                 if note:
                     # What the TV app saw, for the debug log (printable, short).
                     _LOGGER.debug(
